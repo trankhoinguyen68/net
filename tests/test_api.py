@@ -7,6 +7,7 @@ import tempfile
 import types
 import unittest
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -34,7 +35,7 @@ def _png(color: tuple[int, int, int] = (200, 10, 10)) -> bytes:
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.client = TestClient(create_app())
+        cls.client = TestClient(create_app(), client=("127.0.0.1", 50000))
         cls.client.__enter__()
 
     @classmethod
@@ -526,6 +527,138 @@ class ApiTests(unittest.TestCase):
         self.assertGreaterEqual(bad_json.status_code, 400)
         self.assertLess(bad_json.status_code, 500)
         self.assertTrue(bad_json.json()["detail"])
+
+    def test_settings_hides_token_off_loopback(self) -> None:
+        local = self.client.get("/api/settings")
+        self.assertEqual(local.status_code, 200, local.text)
+        body = local.json()
+        self.assertTrue(body["token"])
+        self.assertEqual(body["port"], 8787)
+        self.assertTrue(body["lan_urls"])
+        with _client_host(self.client, "::1"):
+            v6 = self.client.get("/api/settings")
+        self.assertEqual(v6.status_code, 200, v6.text)
+        self.assertEqual(v6.json()["token"], body["token"])
+        with _client_host(self.client, "203.0.113.8"):
+            denied = self.client.get("/api/settings")
+            shown = self.client.get(
+                "/api/settings",
+                headers={"Authorization": f"Bearer {body['token']}"},
+            )
+        self.assertEqual(denied.status_code, 401, denied.text)
+        self.assertEqual(shown.status_code, 200, shown.text)
+        remote = shown.json()
+        self.assertIsNone(remote["token"])
+        self.assertEqual(remote["port"], body["port"])
+        self.assertEqual(remote["lan_urls"], body["lan_urls"])
+
+    def test_lan_infer_requires_token(self) -> None:
+        from net.weights import _set_head, build_classifier, save_classifier
+
+        model_id = "lan-cls"
+        folder = data_dir() / "library" / model_id
+        folder.mkdir(parents=True, exist_ok=True)
+        net = build_classifier("squeezenet1_1")
+        _set_head(net, 2)
+        path = folder / "model.pt"
+        save_classifier(path, net, "squeezenet1_1", ["do", "xanh"], 224)
+        del net
+        db.save_model(
+            {
+                "id": model_id,
+                "name": "LAN",
+                "task": "classify",
+                "source": "trained",
+                "size_mb": 1,
+                "path": str(path),
+                "device_ready": True,
+                "classes": ["do", "xanh"],
+                "imgsz": 224,
+                "arch": "squeezenet1_1",
+                "created_at": now_iso(),
+            }
+        )
+        self.addCleanup(lambda: db.delete_model(model_id))
+
+        def post(client_host: str | None, token: str | None):
+            headers = {"Authorization": f"Bearer {token}"} if token else None
+            kwargs = {
+                "files": {"file": ("a.png", _png(), "image/png")},
+                "data": {"model_id": model_id},
+            }
+            if headers:
+                kwargs["headers"] = headers
+            if client_host is None:
+                return self.client.post("/api/infer", **kwargs)
+            with _client_host(self.client, client_host):
+                return self.client.post("/api/infer", **kwargs)
+
+        local = post(None, None)
+        self.assertEqual(local.status_code, 200, local.text)
+        self.assertEqual(local.json()["task"], "classify")
+        self.assertTrue(local.json()["classes"])
+        missing = post("203.0.113.8", None)
+        self.assertEqual(missing.status_code, 401, missing.text)
+        self.assertTrue(missing.json()["detail"])
+        wrong = post("203.0.113.8", "nope")
+        self.assertEqual(wrong.status_code, 401, wrong.text)
+        token = self.client.get("/api/settings").json()["token"]
+        allowed = post("203.0.113.8", token)
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        self.assertEqual(allowed.json()["task"], "classify")
+        with _client_host(self.client, "203.0.113.8"):
+            health = self.client.get("/api/health")
+        self.assertEqual(health.status_code, 200, health.text)
+        self.assertTrue(health.json()["ok"])
+
+    def test_torch_load_refuses_path_outside_data(self) -> None:
+        import torch
+
+        from net.catalog import _read_detect_file
+        from net.util import NotFound
+        from net.weights import load_classifier, load_detector
+
+        outside = data_dir().resolve().parent / "net-outside-weight.pt"
+        outside.write_bytes(b"not-a-weight")
+        self.addCleanup(lambda: outside.unlink(missing_ok=True))
+        calls: list[object] = []
+        real_load = torch.load
+
+        def spy(*args, **kwargs):
+            calls.append(kwargs.get("weights_only"))
+            return real_load(*args, **kwargs)
+
+        torch.load = spy
+        try:
+            with self.assertRaises(NotFound):
+                load_classifier(outside, "cpu")
+            with self.assertRaises(NotFound):
+                load_detector(outside, "cpu")
+            with self.assertRaises(NotFound):
+                _read_detect_file(outside)
+            self.assertEqual(calls, [])
+            inside = data_dir() / "library" / "probe-ultra.pt"
+            inside.parent.mkdir(parents=True, exist_ok=True)
+            inside.write_bytes(b"\0" * 1_000_000)
+            self.addCleanup(lambda: inside.unlink(missing_ok=True))
+            with self.assertRaises(Exception) as caught:
+                _read_detect_file(inside)
+            self.assertNotIsInstance(caught.exception, NotFound)
+            self.assertEqual(calls, [False])
+            self.assertFalse(inside.is_file())
+        finally:
+            torch.load = real_load
+
+
+@contextmanager
+def _client_host(client: TestClient, host: str):
+    transport = client._transport
+    previous = transport.client
+    transport.client = (host, previous[1])
+    try:
+        yield
+    finally:
+        transport.client = previous
 
 
 if __name__ == "__main__":

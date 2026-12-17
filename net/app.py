@@ -95,6 +95,22 @@ def create_app() -> FastAPI:
         yield
 
     app = FastAPI(title="Nét", version=__version__, lifespan=lifespan, default_response_class=UTF8JSONResponse)
+
+    @app.middleware("http")
+    async def _require_lan_token(request: Request, call_next):
+        path = request.url.path
+        open_health = request.method == "GET" and path == "/api/health"
+        if path.startswith("/api/") and not open_health and not _is_loopback(request):
+            try:
+                _bearer(request.headers.get("authorization"))
+            except HTTPException as exc:
+                return UTF8JSONResponse(
+                    {"detail": exc.detail},
+                    status_code=exc.status_code,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -296,8 +312,11 @@ def create_app() -> FastAPI:
         return await _infer_upload(file, model_id, conf=conf, iou=iou, max_det=max_det)
 
     @app.get("/api/settings")
-    def settings():
-        return settings_payload()
+    def settings(request: Request):
+        payload = settings_payload()
+        if not _is_loopback(request):
+            payload["token"] = None
+        return payload
 
     @app.post("/api/packages")
     def post_package(body: PackageIn):
@@ -353,6 +372,11 @@ def create_app() -> FastAPI:
 
     _mount_ui(app)
     return app
+
+
+def _is_loopback(request: Request) -> bool:
+    client = request.client
+    return client is not None and client.host in {"127.0.0.1", "::1"}
 
 
 def _bearer(authorization: Annotated[str | None, Header()] = None) -> None:

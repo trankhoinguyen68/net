@@ -737,6 +737,7 @@ def _download_detect(folder: Path, item: dict) -> tuple[Path, list[str]]:
 
 
 def _read_detect_file(dest: Path) -> tuple[Path, list[str]]:
+    dest = resolve_inside_data(dest)
     if dest.is_file() and dest.stat().st_size < 1_000_000:
         dest.unlink()
     if not dest.is_file():
@@ -746,6 +747,7 @@ def _read_detect_file(dest: Path) -> tuple[Path, list[str]]:
             dest.unlink()
         raise FileNotFoundError(dest.name)
     try:
+        # Ultralytics checkpoints pickle the model, so weights_only=True cannot read class names.
         checkpoint = torch.load(dest, map_location="cpu", weights_only=False)
         model = checkpoint.get("model") if isinstance(checkpoint, dict) else None
         names = getattr(model, "names", None)
