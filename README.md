@@ -4,11 +4,11 @@
 
 Studio chạy trên Windows, macOS và Linux. Khi chọn thiết bị, Nét Studio lấy **CUDA** trước, rồi **Apple MPS**, rồi **CPU**. Máy không có GPU vẫn train và suy luận trên CPU.
 
-Ứng dụng đang được ghép. `main` hiện là trang này. Giao diện, engine và hai màn suy luận mới nằm ở các pull request đang mở bên dưới. Ảnh chụp giao diện thật; nhiều tấm còn huy hiệu **Xem trước** vì lúc chụp engine chưa chạy. Catalog trên những tấm đó là dữ liệu bố cục, còn file weight nằm trên máy sau khi engine tải — kho mã không ship sẵn mọi weight trong Shop.
+Ứng dụng đang được ghép. `main` hiện là trang này. Giao diện, engine và hai màn suy luận mới nằm ở các pull request đang mở bên dưới. Ảnh chụp giao diện thật; nhiều tấm còn huy hiệu **Xem trước** vì lúc chụp engine chưa chạy. Catalog trên những tấm đó là dữ liệu bố cục. File weight nằm trên máy sau khi engine tải. Kho mã không kèm sẵn mọi weight hiện trên Shop.
 
 ## Shop, Train, Thử, Dữ liệu, Đóng gói, API LAN
 
-**Shop.** Xem và chọn mô hình phát hiện hoặc phân loại. Engine đang chạy thì danh sách lấy từ API. Engine tắt thì Shop giữ bố cục bằng bản xem trước (huy hiệu **Xem trước**). Dấu “Đã cài” trên bản đó chỉ để xem lưới, không có nghĩa weight đã có trong repo. Engine đang viết train và phục vụ YOLO cùng MobileNet; các họ khác trên Shop xem trước (Faster R-CNN, SSD, ViT, …) là catalog giao diện, chưa phải weight đã giao.
+**Shop.** Xem và chọn mô hình phát hiện hoặc phân loại. Engine đang chạy thì danh sách lấy từ API. Engine tắt thì Shop giữ bố cục bằng bản xem trước (huy hiệu **Xem trước**). Dấu “Đã cài” trên bản đó chỉ để xem lưới, không có nghĩa weight đã có trong repo. Pull request engine train và phục vụ YOLO cùng MobileNet. Các họ khác trên Shop xem trước (Faster R-CNN, SSD, ViT, …) là catalog của giao diện.
 
 **Train.** Chọn mô hình nền, dataset trên máy, preset Nhanh hoặc Chuẩn, rồi huấn luyện. Có chế độ tham số nâng cao (epoch, batch, kích thước ảnh, learning rate).
 
