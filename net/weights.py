@@ -5,6 +5,8 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
+from net.paths import resolve_inside_data
+
 _CLASSIFIERS: dict[str, tuple[str, str]] = {
     "mobilenet_v3_small": ("mobilenet_v3_small", "MobileNet_V3_Small_Weights"),
     "mobilenet_v3_large": ("mobilenet_v3_large", "MobileNet_V3_Large_Weights"),
@@ -74,7 +76,8 @@ def save_mobilenet(path: Path, model: nn.Module, classes: list[str], imgsz: int)
 
 
 def load_classifier(path: Path, device: str) -> tuple[nn.Module, list[str], int]:
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    path = resolve_inside_data(path)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
         raise ValueError("Checkpoint phân loại không hợp lệ")
     classes = [str(name) for name in checkpoint.get("classes") or []]
@@ -207,7 +210,8 @@ def build_detector(arch: str) -> nn.Module:
 
 
 def load_detector(path: Path, device: str) -> tuple[nn.Module, list[str], int]:
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    path = resolve_inside_data(path)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
         raise ValueError("Checkpoint phát hiện không hợp lệ")
     classes = [str(name) for name in checkpoint.get("classes") or []]

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 def new_id() -> str:
@@ -14,11 +16,20 @@ def now_iso() -> str:
 
 def clamp01(value: float) -> float:
     number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Tọa độ nhãn phải là số hữu hạn")
     if number < 0.0:
         return 0.0
     if number > 1.0:
         return 1.0
     return number
+
+
+def is_safe_id(value: str) -> bool:
+    text = str(value or "")
+    if not text or "/" in text or "\\" in text or "\x00" in text:
+        return False
+    return ".." not in Path(text).parts
 
 
 class NotFound(LookupError):

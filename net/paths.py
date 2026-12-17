@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from net.util import NotFound
+
 
 def data_dir() -> Path:
     override = os.environ.get("NET_DATA")
@@ -27,3 +29,15 @@ def prepare_runtime() -> Path:
     os.environ.setdefault("WANDB_MODE", "disabled")
     os.environ.setdefault("MPLBACKEND", "Agg")
     return root
+
+
+def resolve_inside_data(path: Path) -> Path:
+    """Resolve a stored file path and refuse anything outside the data directory."""
+    root = data_dir().resolve()
+    raw = Path(path).expanduser()
+    if not raw.is_absolute():
+        raw = root / raw
+    candidate = raw.resolve()
+    if candidate != root and root not in candidate.parents:
+        raise NotFound("Không thấy file")
+    return candidate

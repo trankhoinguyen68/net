@@ -15,7 +15,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from net import db
-from net.catalog import catalog_payload, download, library_payload
+from net.catalog import _weight_ready, catalog_payload, download, library_payload
 from net.util import NotFound, NotInstalled, ReadOnlyDataset
 from net.datasets import (
     add_images,
@@ -95,6 +95,22 @@ def create_app() -> FastAPI:
         yield
 
     app = FastAPI(title="Nét", version=__version__, lifespan=lifespan, default_response_class=UTF8JSONResponse)
+
+    @app.middleware("http")
+    async def _require_lan_token(request: Request, call_next):
+        path = request.url.path
+        open_health = request.method == "GET" and path == "/api/health"
+        if path.startswith("/api/") and not open_health and not _is_loopback(request):
+            try:
+                _bearer(request.headers.get("authorization"))
+            except HTTPException as exc:
+                return UTF8JSONResponse(
+                    {"detail": exc.detail},
+                    status_code=exc.status_code,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -296,8 +312,11 @@ def create_app() -> FastAPI:
         return await _infer_upload(file, model_id, conf=conf, iou=iou, max_det=max_det)
 
     @app.get("/api/settings")
-    def settings():
-        return settings_payload()
+    def settings(request: Request):
+        payload = settings_payload()
+        if not _is_loopback(request):
+            payload["token"] = None
+        return payload
 
     @app.post("/api/packages")
     def post_package(body: PackageIn):
@@ -322,7 +341,7 @@ def create_app() -> FastAPI:
             "data": [
                 {"id": row["id"], "task": row["task"], "owned_by": "net"}
                 for row in db.list_models()
-                if Path(row["path"]).is_file()
+                if _weight_ready(row) is not None
             ]
         }
 
@@ -343,6 +362,8 @@ def create_app() -> FastAPI:
 
         row = require_model(model_id)
         path = Path(row["path"])
+        if not path.is_file():
+            raise NotFound("Không thấy file weight")
         return FileResponse(path, filename=path.name, media_type="application/octet-stream")
 
     @app.get("/v1/packages/{package_id}/download")
@@ -353,12 +374,21 @@ def create_app() -> FastAPI:
     return app
 
 
+def _is_loopback(request: Request) -> bool:
+    client = request.client
+    return client is not None and client.host in {"127.0.0.1", "::1"}
+
+
 def _bearer(authorization: Annotated[str | None, Header()] = None) -> None:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Thiếu token", headers={"WWW-Authenticate": "Bearer"})
     token = authorization.split(" ", 1)[1].strip()
     expected = read_token()
-    if not secrets.compare_digest(token, expected):
+    try:
+        matches = secrets.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
+    except Exception:
+        matches = False
+    if not matches:
         raise HTTPException(status_code=401, detail="Sai token", headers={"WWW-Authenticate": "Bearer"})
 
 

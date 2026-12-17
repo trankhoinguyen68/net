@@ -276,6 +276,13 @@ def list_models() -> list[dict]:
     return [_model(row) for row in rows]
 
 
+def delete_model(model_id: str) -> None:
+    with _lock:
+        conn = _connect()
+        conn.execute("DELETE FROM models WHERE id = ?", (model_id,))
+        conn.commit()
+
+
 def get_model(model_id: str) -> dict | None:
     with _lock:
         conn = _connect()
