@@ -14,8 +14,8 @@ from pathlib import Path
 from net import db
 from net.catalog import require_model, runner_of
 from net.device import device_info, torch_device, yolo_device
-from net.paths import data_dir
-from net.util import NotFound, new_id, now_iso
+from net.paths import data_dir, resolve_inside_data
+from net.util import NotFound, is_safe_id, new_id, now_iso
 from net.weights import file_size_mb, load_classifier
 
 logger = logging.getLogger("net.packages")
@@ -77,6 +77,8 @@ def get_package(package_id: str) -> dict | None:
 
 
 def require_package(package_id: str) -> dict:
+    if not is_safe_id(package_id):
+        raise NotFound("Không thấy gói")
     row = get_package(package_id)
     if row is None:
         raise NotFound("Không thấy gói")
@@ -101,7 +103,10 @@ def package_file(package_id: str) -> tuple[Path, str]:
     row = require_package(package_id)
     if row["status"] != "done" or not row.get("path"):
         raise ValueError("Gói chưa sẵn sàng để tải")
-    path = Path(row["path"])
+    try:
+        path = resolve_inside_data(Path(row["path"]))
+    except NotFound:
+        raise NotFound("Không thấy file gói") from None
     if not path.is_file():
         raise NotFound("Không thấy file gói")
     return path, row["filename"]

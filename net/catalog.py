@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 
 from net import db
-from net.paths import data_dir
+from net.paths import data_dir, resolve_inside_data
 from net.util import NotFound, NotInstalled, now_iso
 from net.weights import classifier_weights, detection_weights, file_size_mb, save_classifier
 
@@ -574,18 +574,33 @@ def _item(model_id: str) -> dict:
     return item
 
 
+def _weight_ready(row: dict | None) -> Path | None:
+    if not row or not row.get("path"):
+        return None
+    try:
+        path = resolve_inside_data(Path(row["path"]))
+    except NotFound:
+        return None
+    try:
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+    except OSError:
+        return None
+    return None
+
+
 def catalog_payload() -> dict:
     installed = {row["id"]: row for row in db.list_models()}
     models = []
     for item in CATALOG:
         row = installed.get(item["id"])
-        ready = row is not None and Path(row["path"]).is_file()
+        ready = _weight_ready(row) is not None
         public = {
             "id": item["id"],
             "name": item["name"],
             "task": item["task"],
             "params": item["params"],
-            "size_mb": row["size_mb"] if ready else item["size_mb"],
+            "size_mb": row["size_mb"] if ready and row is not None else item["size_mb"],
             "license": item["license"],
             "summary": item["summary"],
             "installed": ready,
@@ -600,18 +615,26 @@ def download(model_id: str) -> dict:
     item = _item(model_id)
     with _lock_for(model_id):
         existing = db.get_model(model_id)
-        if existing and Path(existing["path"]).is_file():
+        if _weight_ready(existing) is not None:
             return _public(item, existing)
+        if existing is not None:
+            db.delete_model(model_id)
         folder = data_dir() / "library" / model_id
         folder.mkdir(parents=True, exist_ok=True)
-        if item["runner"] == "ultralytics":
-            path, classes = _download_detect(folder, item)
-        elif item["task"] == "detect":
-            path, classes = _download_torch_detect(folder / "model.pt", item)
-        else:
-            path, classes = _download_classify(folder / "model.pt", item)
-        if not path.is_file() or path.stat().st_size <= 0:
-            raise RuntimeError(f"Weight {item['id']} không có trên đĩa")
+        try:
+            if item["runner"] == "ultralytics":
+                path, classes = _download_detect(folder, item)
+            elif item["task"] == "detect":
+                path, classes = _download_torch_detect(folder / "model.pt", item)
+            else:
+                path, classes = _download_classify(folder / "model.pt", item)
+            if _weight_ready({"path": str(path)}) is None:
+                raise RuntimeError(f"Weight {item['id']} không có trên đĩa")
+        except Exception:
+            current = db.get_model(model_id)
+            if current is not None and _weight_ready(current) is None:
+                db.delete_model(model_id)
+            raise
         row = {
             "id": model_id,
             "name": item["name"],
@@ -648,7 +671,7 @@ def _public(item: dict, row: dict) -> dict:
 def library_payload() -> dict:
     models = []
     for row in db.list_models():
-        ready = Path(row["path"]).is_file()
+        ready = _weight_ready(row) is not None
         models.append(
             {
                 "id": row["id"],
@@ -679,8 +702,10 @@ def require_model(model_id: str) -> dict:
     known = model_id in _BY_ID or row is not None
     if not known:
         raise NotFound(f"Không có mô hình {model_id}")
-    if row is None or not Path(row["path"]).is_file():
+    path = _weight_ready(row)
+    if path is None:
         raise NotInstalled("Chưa tải weight. Hãy tải trong cửa hàng.")
+    row["path"] = str(path)
     return row
 
 
@@ -712,9 +737,13 @@ def _download_detect(folder: Path, item: dict) -> tuple[Path, list[str]]:
 
 
 def _read_detect_file(dest: Path) -> tuple[Path, list[str]]:
+    if dest.is_file() and dest.stat().st_size < 1_000_000:
+        dest.unlink()
     if not dest.is_file():
         _fetch_asset(dest)
     if not dest.is_file() or dest.stat().st_size < 1_000_000:
+        if dest.is_file():
+            dest.unlink()
         raise FileNotFoundError(dest.name)
     try:
         checkpoint = torch.load(dest, map_location="cpu", weights_only=False)

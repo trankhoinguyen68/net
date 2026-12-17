@@ -15,7 +15,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from net import db
-from net.catalog import catalog_payload, download, library_payload
+from net.catalog import _weight_ready, catalog_payload, download, library_payload
 from net.util import NotFound, NotInstalled, ReadOnlyDataset
 from net.datasets import (
     add_images,
@@ -322,7 +322,7 @@ def create_app() -> FastAPI:
             "data": [
                 {"id": row["id"], "task": row["task"], "owned_by": "net"}
                 for row in db.list_models()
-                if Path(row["path"]).is_file()
+                if _weight_ready(row) is not None
             ]
         }
 
@@ -343,6 +343,8 @@ def create_app() -> FastAPI:
 
         row = require_model(model_id)
         path = Path(row["path"])
+        if not path.is_file():
+            raise NotFound("Không thấy file weight")
         return FileResponse(path, filename=path.name, media_type="application/octet-stream")
 
     @app.get("/v1/packages/{package_id}/download")
@@ -358,7 +360,11 @@ def _bearer(authorization: Annotated[str | None, Header()] = None) -> None:
         raise HTTPException(status_code=401, detail="Thiếu token", headers={"WWW-Authenticate": "Bearer"})
     token = authorization.split(" ", 1)[1].strip()
     expected = read_token()
-    if not secrets.compare_digest(token, expected):
+    try:
+        matches = secrets.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
+    except Exception:
+        matches = False
+    if not matches:
         raise HTTPException(status_code=401, detail="Sai token", headers={"WWW-Authenticate": "Bearer"})
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import math
 import os
 import random
 import shutil
@@ -10,8 +11,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from net import db
-from net.paths import data_dir
-from net.util import NotFound, ReadOnlyDataset, clamp01, new_id, now_iso
+from net.paths import data_dir, resolve_inside_data
+from net.util import NotFound, ReadOnlyDataset, clamp01, is_safe_id, new_id, now_iso
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif", ".tif", ".tiff"}
 _MAX_ZIP_BYTES = 512 * 1024 * 1024
@@ -64,6 +65,8 @@ def list_dataset_summaries() -> list[dict]:
 
 
 def require_dataset(dataset_id: str) -> dict:
+    if not is_safe_id(dataset_id):
+        raise NotFound("Không thấy dataset")
     dataset = db.get_dataset(dataset_id)
     if dataset is None:
         raise NotFound("Không thấy dataset")
@@ -106,12 +109,15 @@ def normalize_labels(task: str, labels: list) -> list[dict]:
             cleaned.append({"class_name": name})
             continue
         try:
-            x = clamp01(label["x"])
-            y = clamp01(label["y"])
-            w = clamp01(label["w"])
-            h = clamp01(label["h"])
+            x = float(label["x"])
+            y = float(label["y"])
+            w = float(label["w"])
+            h = float(label["h"])
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError("Nhãn detect cần class_name, x, y, w, h") from exc
+        if not all(math.isfinite(number) for number in (x, y, w, h)):
+            raise ValueError("Tọa độ nhãn phải là số hữu hạn")
+        x, y, w, h = clamp01(x), clamp01(y), clamp01(w), clamp01(h)
         cleaned.append(
             {
                 "class_name": name,
@@ -175,24 +181,38 @@ def set_labels(dataset_id: str, image_id: str, labels: list) -> dict:
     return image_public(dataset_id, image)
 
 
+def _inside_data_file(path: Path) -> Path | None:
+    try:
+        resolved = resolve_inside_data(path)
+    except NotFound:
+        return None
+    if not resolved.is_file():
+        return None
+    return resolved
+
+
 def remove_image(dataset_id: str, image_id: str) -> None:
     dataset = require_dataset(dataset_id)
     _require_mutable(dataset)
+    if not is_safe_id(image_id):
+        raise NotFound("Không thấy ảnh")
     image = db.delete_image(dataset_id, image_id)
     if image is None:
         raise NotFound("Không thấy ảnh")
-    path = Path(image["path"])
-    if path.is_file():
+    path = _inside_data_file(Path(image["path"]))
+    if path is not None:
         path.unlink()
 
 
 def image_file(dataset_id: str, image_id: str) -> Path:
+    if not is_safe_id(image_id):
+        raise NotFound("Không thấy ảnh")
     require_dataset(dataset_id)
     image = db.get_image(dataset_id, image_id)
     if image is None:
         raise NotFound("Không thấy ảnh")
-    path = Path(image["path"])
-    if not path.is_file():
+    path = _inside_data_file(Path(image["path"]))
+    if path is None:
         raise NotFound("Không thấy file ảnh")
     return path
 
@@ -206,7 +226,7 @@ def import_zip(name: str, task: str, payload: bytes) -> dict:
         raise ValueError("Thiếu file zip")
     dataset_id = new_id()
     root = data_dir() / "datasets" / dataset_id
-    raw = root / "_zip"
+    raw = root / "_import"
     raw.mkdir(parents=True, exist_ok=True)
     try:
         _extract_zip(payload, raw)
@@ -592,6 +612,8 @@ def _parse_yolo_file(text: str, names: list[str]) -> list[dict]:
         try:
             cls = int(float(parts[0]))
             cx, cy, width, height = (float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4]))
+            if not all(math.isfinite(number) for number in (cx, cy, width, height)):
+                continue
         except ValueError:
             continue
         name = names[cls] if 0 <= cls < len(names) else f"class_{cls}"
