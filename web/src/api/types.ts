@@ -19,6 +19,10 @@ export interface CatalogModel {
   license: string;
   summary: string;
   installed: boolean;
+  /** Họ mô hình từ API (YOLO, MobileNet, …). */
+  family?: string;
+  /** Cỡ/suffix từ API (n, m, x, small, …). */
+  size?: string;
 }
 
 export interface CatalogResponse {
@@ -34,6 +38,8 @@ export interface LibraryModel {
   source: ModelSource;
   size_mb: number;
   device_ready: boolean;
+  family?: string;
+  size?: string;
 }
 
 export interface LibraryResponse {

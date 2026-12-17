@@ -6,11 +6,24 @@ import {
   Search,
   Shield,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { CatalogModel, Task } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
+import { SizeBadge } from "../components/SizeBadge";
 import { ICON } from "../components/icons";
+import {
+  FAMILY_LABELS,
+  FAMILY_ORDER,
+  type ModelFamily,
+} from "../lib/catalogMeta";
+import {
+  resolveFamily,
+  resolveSizeTier,
+  SIZE_FILTER_OPTIONS,
+  type SizeTier,
+} from "../lib/modelDisplay";
 import {
   Button,
   Card,
@@ -18,7 +31,6 @@ import {
   ErrorBanner,
   LoadingBlock,
   PageHeader,
-  Pill,
   Select,
   Tag,
 } from "../components/ui";
@@ -26,10 +38,10 @@ import { useAsync } from "../hooks/useAsync";
 import { useEngineMode } from "../hooks/useEngineMode";
 import { previewCatalog } from "../lib/previewData";
 
-type Filter = "all" | Task;
+type TaskFilter = "all" | Task;
 type Sort = "recommended" | "newest" | "lightest";
 
-const filters: { id: Filter; label: string }[] = [
+const taskFilters: { id: TaskFilter; label: string }[] = [
   { id: "all", label: "Tất cả" },
   { id: "detect", label: "Detect" },
   { id: "classify", label: "Classify" },
@@ -41,6 +53,7 @@ function taskLabel(task: Task) {
 
 export function ShopPage() {
   const { engineUp } = useEngineMode();
+  const [searchParams] = useSearchParams();
   const { data, error, loading, reload } = useAsync(
     () => api.catalog(),
     [],
@@ -48,19 +61,44 @@ export function ShopPage() {
   );
   const isPreview = !engineUp;
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>("detect");
+  const [familyFilter, setFamilyFilter] = useState<ModelFamily | "all">(
+    "all",
+  );
+  const [sizeFilter, setSizeFilter] = useState<SizeTier | "all">("all");
   const [sort, setSort] = useState<Sort>("recommended");
   const [selectedId, setSelectedId] = useState<string | null>("yolov8n");
   const [downloading, setDownloading] = useState<string | null>(null);
   const [dlError, setDlError] = useState<string | null>(null);
   const [localModels, setLocalModels] = useState<CatalogModel[] | null>(null);
 
+  useEffect(() => {
+    const sf = searchParams.get("size");
+    if (
+      sf === "small" ||
+      sf === "medium" ||
+      sf === "large" ||
+      sf === "xlarge"
+    ) {
+      setSizeFilter(sf);
+      setTaskFilter("detect");
+    }
+    const mid = searchParams.get("model");
+    if (mid) setSelectedId(mid);
+  }, [searchParams]);
+
   const models = localModels ?? (isPreview ? previewCatalog : data?.models ?? []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     let list = models.filter((m) => {
-      if (filter !== "all" && m.task !== filter) return false;
+      if (taskFilter !== "all" && m.task !== taskFilter) return false;
+      if (familyFilter !== "all" && resolveFamily(m) !== familyFilter)
+        return false;
+      if (sizeFilter !== "all") {
+        const tier = resolveSizeTier(m);
+        if (tier !== sizeFilter) return false;
+      }
       if (!q) return true;
       return (
         m.name.toLowerCase().includes(q) ||
@@ -72,12 +110,34 @@ export function ShopPage() {
       list = [...list].sort((a, b) => a.size_mb - b.size_mb);
     } else if (sort === "newest") {
       list = [...list].sort((a, b) => b.id.localeCompare(a.id));
+    } else {
+      list = [...list].sort((a, b) => a.id.localeCompare(b.id));
     }
     return list;
-  }, [models, query, filter, sort]);
+  }, [models, query, taskFilter, familyFilter, sizeFilter, sort]);
+
+  const listGroups = useMemo(() => {
+    if (familyFilter !== "all") {
+      return [{ family: familyFilter, items: filtered }];
+    }
+    const map = new Map<ModelFamily, CatalogModel[]>();
+    for (const m of filtered) {
+      const f = resolveFamily(m);
+      if (!map.has(f)) map.set(f, []);
+      map.get(f)!.push(m);
+    }
+    return FAMILY_ORDER.filter((f) => map.has(f)).map((f) => ({
+      family: f,
+      items: map.get(f)!,
+    }));
+  }, [filtered, familyFilter]);
 
   const selected =
     filtered.find((m) => m.id === selectedId) ?? filtered[0] ?? null;
+
+  useEffect(() => {
+    if (selected && selectedId !== selected.id) setSelectedId(selected.id);
+  }, [selected, selectedId]);
 
   const download = async (m: CatalogModel) => {
     if (isPreview) {
@@ -115,8 +175,8 @@ export function ShopPage() {
         </Button>
       ) : (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[200px] flex-1 max-w-md">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1 max-w-sm">
               <Search
                 className={`absolute left-3 top-1/2 ${ICON.sm} -translate-y-1/2 text-muted`}
                 strokeWidth={ICON.stroke}
@@ -128,26 +188,20 @@ export function ShopPage() {
                 className="w-full rounded-full border border-border bg-card py-2 pl-10 pr-4 text-sm outline-none focus:border-accent/40"
               />
             </div>
-            <div className="flex gap-1 rounded-full border border-border bg-[#1a1a1a] p-1">
-              {filters.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setFilter(f.id)}
-                  className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
-                    filter === f.id
-                      ? "bg-[#333] text-white"
-                      : "text-muted hover:text-white"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            <FilterPills
+              items={taskFilters}
+              value={taskFilter}
+              onChange={(v) => setTaskFilter(v as TaskFilter)}
+            />
+            <FilterPills
+              items={SIZE_FILTER_OPTIONS}
+              value={sizeFilter}
+              onChange={(v) => setSizeFilter(v as SizeTier | "all")}
+            />
             <Select
               value={sort}
               onChange={(v) => setSort(v as Sort)}
-              className="!w-auto min-w-[140px]"
+              className="!w-auto min-w-[120px]"
               options={[
                 { value: "recommended", label: "Gợi ý" },
                 { value: "newest", label: "Mới" },
@@ -155,37 +209,60 @@ export function ShopPage() {
               ]}
             />
           </div>
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {FAMILY_LABELS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFamilyFilter(f.id)}
+                className={`rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+                  familyFilter === f.id
+                    ? "bg-accent/15 text-accent"
+                    : "bg-[#252525] text-muted hover:text-white"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
 
           <div className="flex min-h-0 flex-1 gap-4">
-            <Card className="flex w-[360px] shrink-0 flex-col overflow-hidden">
+            <Card className="flex w-[380px] shrink-0 flex-col overflow-hidden">
               <div className="border-b border-border px-4 py-3 text-xs font-medium text-muted">
                 Mô hình ({filtered.length})
               </div>
               <ul className="flex-1 overflow-y-auto">
-                {filtered.map((m) => (
-                  <li key={m.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(m.id)}
-                      className={`w-full border-b border-border/50 px-4 py-3 text-left transition-colors hover:bg-card-hover ${
-                        selected?.id === m.id ? "bg-card-hover" : ""
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-medium text-white">
-                          {m.name}
-                        </span>
-                        {m.installed ? (
-                          <CheckCircle2
-                            className={`${ICON.sm} text-accent`}
-                            strokeWidth={ICON.stroke}
-                          />
-                        ) : null}
-                      </div>
-                      <p className="mt-1 line-clamp-1 text-xs text-muted">
-                        {m.params} · {m.size_mb} MB
-                      </p>
-                    </button>
+                {listGroups.map((g) => (
+                  <li key={g.family}>
+                    <div className="sticky top-0 z-10 bg-card px-4 py-2 text-[10px] font-semibold uppercase tracking-wide text-[#666]">
+                      {g.family}
+                    </div>
+                    {g.items.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSelectedId(m.id)}
+                        className={`w-full border-b border-border/40 px-4 py-2.5 text-left transition-colors hover:bg-card-hover ${
+                          selected?.id === m.id ? "bg-card-hover" : ""
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-sm text-white">
+                            {m.name}
+                          </span>
+                          <SizeBadge model={m} />
+                          {m.installed ? (
+                            <CheckCircle2
+                              className={`${ICON.sm} shrink-0 text-accent`}
+                              strokeWidth={ICON.stroke}
+                            />
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-muted">
+                          {m.params} · {m.size_mb} MB
+                        </p>
+                      </button>
+                    ))}
                   </li>
                 ))}
               </ul>
@@ -206,6 +283,8 @@ export function ShopPage() {
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Tag active>{taskLabel(selected.task)}</Tag>
+                        <Tag>{resolveFamily(selected)}</Tag>
+                        <SizeBadge model={selected} />
                         <Tag>{selected.params}</Tag>
                         <Tag>{selected.license}</Tag>
                       </div>
@@ -239,29 +318,57 @@ export function ShopPage() {
                       label="Task"
                       value={taskLabel(selected.task)}
                     />
-                    <Detail icon={HardDrive} label="Kích thước" value={`${selected.size_mb} MB`} />
-                    <Detail icon={Shield} label="Giấy phép" value={selected.license} />
+                    <Detail
+                      icon={HardDrive}
+                      label="Dung lượng"
+                      value={`${selected.size_mb} MB`}
+                    />
+                    <Detail
+                      icon={Shield}
+                      label="Giấy phép"
+                      value={selected.license}
+                    />
                     <Detail
                       icon={CheckCircle2}
                       label="Trạng thái"
                       value={selected.installed ? "Đã cài" : "Chưa tải"}
                     />
                   </dl>
-
-                  <div className="mt-6 flex flex-wrap gap-2">
-                    <Pill>{selected.params}</Pill>
-                    {selected.installed ? (
-                      <Pill className="border-accent/30 text-accent">
-                        Sẵn sàng trong Thư viện
-                      </Pill>
-                    ) : null}
-                  </div>
                 </div>
               )}
             </Card>
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function FilterPills<T extends string>({
+  items,
+  value,
+  onChange,
+}: {
+  items: { id: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="flex gap-0.5 rounded-full border border-border bg-[#1a1a1a] p-0.5">
+      {items.map((f) => (
+        <button
+          key={f.id}
+          type="button"
+          onClick={() => onChange(f.id)}
+          className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] transition-colors ${
+            value === f.id
+              ? "bg-[#333] text-white"
+              : "text-muted hover:text-white"
+          }`}
+        >
+          {f.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -277,10 +384,13 @@ function Detail({
 }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-border bg-[#1a1a1a] p-3">
-      <Icon className={`${ICON.sm} mt-0.5 text-muted`} strokeWidth={ICON.stroke} />
-      <div>
+      <Icon
+        className={`${ICON.sm} mt-0.5 text-muted`}
+        strokeWidth={ICON.stroke}
+      />
+      <div className="min-w-0">
         <p className="text-xs text-muted">{label}</p>
-        <p className="text-sm text-white">{value}</p>
+        <p className="truncate text-sm text-white">{value}</p>
       </div>
     </div>
   );

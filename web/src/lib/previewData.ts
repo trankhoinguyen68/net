@@ -1,56 +1,13 @@
-import type {
-  CatalogModel,
-  Dataset,
-  LibraryModel,
-  Project,
-  Run,
-} from "../api/types";
+import type { Dataset, Project, Run } from "../api/types";
+import {
+  buildPreviewCatalog,
+  buildPreviewLibrary,
+} from "./catalogMeta";
 
 /** Dữ liệu cục bộ chỉ dùng khi engine không phản hồi — không trộn với API thật. */
 
-export const previewCatalog: CatalogModel[] = [
-  {
-    id: "yolov8n",
-    name: "YOLOv8n",
-    task: "detect",
-    params: "3.2M",
-    size_mb: 6.2,
-    license: "AGPL-3.0",
-    summary:
-      "Mô hình YOLO nhỏ gọn cho phát hiện vật thể thời gian thực. Phù hợp thử nhanh trên CPU hoặc GPU.",
-    installed: true,
-  },
-  {
-    id: "mobilenet_v3_small",
-    name: "MobileNet V3 Small",
-    task: "classify",
-    params: "2.5M",
-    size_mb: 4.8,
-    license: "Apache-2.0",
-    summary:
-      "Phân loại ảnh nhẹ cho thiết bị biên. ImageNet-pretrained, fine-tune nhanh.",
-    installed: false,
-  },
-];
-
-export const previewLibrary: LibraryModel[] = [
-  {
-    id: "yolov8n",
-    name: "YOLOv8n",
-    task: "detect",
-    source: "shop",
-    size_mb: 6.2,
-    device_ready: true,
-  },
-  {
-    id: "runs/demo-detect-v1",
-    name: "demo-detect-v1",
-    task: "detect",
-    source: "trained",
-    size_mb: 12.4,
-    device_ready: true,
-  },
-];
+export const previewCatalog = buildPreviewCatalog();
+export const previewLibrary = buildPreviewLibrary();
 
 export const previewDatasets: Dataset[] = [
   {

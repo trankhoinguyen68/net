@@ -1,8 +1,11 @@
 import { BookMarked, Cpu } from "lucide-react";
+import { useMemo } from "react";
 import { api } from "../api/client";
 import type { LibraryModel } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
+import { SizeBadge } from "../components/SizeBadge";
 import { ICON } from "../components/icons";
+import { resolveFamily } from "../lib/modelDisplay";
 import {
   Button,
   Card,
@@ -30,11 +33,23 @@ export function LibraryPage() {
   const installed = models.filter((m) => m.source === "shop");
   const trained = models.filter((m) => m.source === "trained");
 
+  const detectInstalled = useMemo(
+    () =>
+      [...installed]
+        .filter((m) => m.task === "detect")
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    [installed],
+  );
+  const classifyInstalled = useMemo(
+    () => installed.filter((m) => m.task === "classify"),
+    [installed],
+  );
+
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-[1280px]">
       <PageHeader
         title="Thư viện"
-        subtitle="Mô hình đã tải từ Shop và mô hình sau train."
+        subtitle={`${installed.length} mô hình từ Shop${trained.length ? ` · ${trained.length} sau train` : ""}.`}
         action={isPreview ? <PreviewBadge /> : null}
       />
 
@@ -49,11 +64,16 @@ export function LibraryPage() {
       ) : models.length === 0 ? (
         <EmptyState message="Thư viện trống. Tải mô hình từ Shop hoặc hoàn tất một lần train." />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-8">
           <ModelSection
-            title="Đã cài từ Shop"
-            items={installed}
-            empty="Chưa có mô hình từ Shop."
+            title="Đã cài từ Shop — Detect"
+            items={detectInstalled}
+            empty="Chưa có mô hình detect."
+          />
+          <ModelSection
+            title="Đã cài từ Shop — Classify"
+            items={classifyInstalled}
+            empty="Chưa có mô hình classify."
           />
           <ModelSection
             title="Sau train"
@@ -75,42 +95,54 @@ function ModelSection({
   items: LibraryModel[];
   empty: string;
 }) {
+  if (items.length === 0) {
+    return (
+      <section>
+        <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-muted">
+          <BookMarked className={ICON.sm} strokeWidth={ICON.stroke} />
+          {title}
+        </h2>
+        <p className="text-sm text-[#666]">{empty}</p>
+      </section>
+    );
+  }
+
   return (
     <section>
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-medium text-muted">
+      <h2 className="mb-3 flex items-center gap-2 text-sm font-medium text-white">
         <BookMarked className={ICON.sm} strokeWidth={ICON.stroke} />
         {title}
+        <span className="text-muted">({items.length})</span>
       </h2>
-      {items.length === 0 ? (
-        <p className="text-sm text-[#666]">{empty}</p>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {items.map((m) => (
-            <Card key={m.id} className="p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-white">{m.name}</p>
-                  <p className="mt-1 truncate text-xs text-muted">{m.id}</p>
-                </div>
-                {m.device_ready ? (
-                  <Cpu
-                    className={`${ICON.sm} text-accent`}
-                    strokeWidth={ICON.stroke}
-                    aria-label="Sẵn sàng"
-                  />
-                ) : (
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#555]" />
-                )}
+      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {items.map((m) => (
+          <Card key={m.id} className="flex flex-col p-3">
+            <div className="flex items-start justify-between gap-1">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-white">
+                  {m.name}
+                </p>
+                <p className="mt-0.5 truncate text-[10px] text-muted">{m.id}</p>
               </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Tag active>{m.task === "detect" ? "Detect" : "Classify"}</Tag>
-                <Pill>{m.size_mb} MB</Pill>
-                <Pill>{m.source === "shop" ? "Shop" : "Trained"}</Pill>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
+              {m.device_ready ? (
+                <Cpu
+                  className={`${ICON.sm} shrink-0 text-accent`}
+                  strokeWidth={ICON.stroke}
+                  aria-label="Sẵn sàng"
+                />
+              ) : (
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[#555]" />
+              )}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1">
+              <Tag active>{m.task === "detect" ? "Detect" : "Classify"}</Tag>
+              <SizeBadge model={m} />
+              <Tag>{m.family ?? resolveFamily(m)}</Tag>
+            </div>
+            <Pill className="mt-2 self-start text-[10px]">{m.size_mb} MB</Pill>
+          </Card>
+        ))}
+      </div>
     </section>
   );
 }
