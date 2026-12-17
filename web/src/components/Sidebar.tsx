@@ -72,10 +72,15 @@ export function Sidebar({
         className={`flex items-center gap-2 px-4 ${compact ? "pt-4 pb-3" : "pt-5 pb-4"}`}
       >
         <LogoMark />
-        <span className="text-lg font-semibold tracking-tight text-white">
-          Nét
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className="text-lg font-semibold tracking-tight text-white">
+            Nét
+          </span>
+          <span className="text-sm font-medium tracking-tight text-[#a8a8a8]">
+            Studio
+          </span>
         </span>
-        <span className="rounded border border-border px-1 py-0.5 text-[10px] font-medium text-muted">
+        <span className="shrink-0 rounded border border-border px-1 py-0.5 text-[10px] font-medium text-muted">
           BETA
         </span>
       </div>

@@ -8,13 +8,13 @@ const BASE = process.env.UI_BASE ?? "http://localhost:5173";
 const shots = [
   {
     name: "shop.png",
-    url: `${BASE}/shop?size=xlarge&model=yolov8x`,
-    waitFor: "text=YOLOv8x",
+    url: `${BASE}/shop?family=SSD&model=ssdlite320_mobilenet_v3_large`,
+    waitFor: "text=SSD Lite",
   },
   {
     name: "library.png",
     url: `${BASE}/library`,
-    waitFor: "text=YOLOv8l",
+    waitFor: "text=Faster R-CNN",
   },
 ];
 
@@ -27,7 +27,7 @@ const page = await browser.newPage({
 
 for (const s of shots) {
   await page.goto(s.url, { waitUntil: "networkidle" });
-  await page.waitForSelector(s.waitFor, { timeout: 20_000 });
+  await page.waitForSelector(s.waitFor, { timeout: 25_000 });
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(OUT, s.name) });
   console.log("wrote", path.join(OUT, s.name));

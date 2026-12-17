@@ -83,6 +83,10 @@ export function ShopPage() {
       setSizeFilter(sf);
       setTaskFilter("detect");
     }
+    const ff = searchParams.get("family");
+    if (ff && ff !== "all") {
+      setFamilyFilter(ff as ModelFamily);
+    }
     const mid = searchParams.get("model");
     if (mid) setSelectedId(mid);
   }, [searchParams]);
@@ -209,13 +213,13 @@ export function ShopPage() {
               ]}
             />
           </div>
-          <div className="mb-3 flex flex-wrap gap-1.5">
+          <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {FAMILY_LABELS.map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setFamilyFilter(f.id)}
-                className={`rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] transition-colors ${
                   familyFilter === f.id
                     ? "bg-accent/15 text-accent"
                     : "bg-[#252525] text-muted hover:text-white"

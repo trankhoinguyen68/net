@@ -1,6 +1,6 @@
 import type { CatalogModel, LibraryModel } from "../api/types";
 import type { ModelFamily } from "./catalogMeta";
-import { modelFamily } from "./catalogMeta";
+import { FAMILY_ORDER, modelFamily } from "./catalogMeta";
 
 export type SizeTier = "small" | "medium" | "large" | "xlarge";
 
@@ -30,8 +30,23 @@ export function sizeKeyFromId(id: string): string | null {
   if (lower.startsWith("rtdetr-")) {
     return lower.slice("rtdetr-".length) || null;
   }
+  const cls = lower.match(/^(yolov\d+|yolo\d+)([a-z]+)-cls$/);
+  if (cls) return cls[2] ?? null;
   const m = lower.match(/(\d+)([a-z]+)$/);
   return m?.[2] ?? null;
+}
+
+/** Chỉ thang YOLO detect / RT-DETR / YOLO-cls hiển thị huy hiệu cỡ. */
+export function showSizeBadge(
+  model: Pick<CatalogModel, "id" | "task" | "size" | "family">,
+): boolean {
+  const id = model.id.toLowerCase();
+  if (id.includes("-cls") && (id.includes("yolo"))) return true;
+  if (model.task === "detect") {
+    const f = model.family ?? modelFamily(model.id);
+    return f === "YOLO" || f === "RT-DETR";
+  }
+  return false;
 }
 
 export function tierFromSizeKey(key: string | null): SizeTier | null {
@@ -66,18 +81,9 @@ const API_SIZE_MAP: Record<string, SizeTier> = {
 };
 
 export function resolveSizeTier(
-  model: Pick<CatalogModel, "id" | "task" | "size">,
+  model: Pick<CatalogModel, "id" | "task" | "size" | "family">,
 ): SizeTier | null {
-  if (model.task === "classify") {
-    const id = model.id.toLowerCase();
-    if (id.includes("small") || id.includes("squeezenet") || id.includes("_b0"))
-      return "small";
-    if (id.includes("large") || id.includes("resnet50") || id.includes("v2_s"))
-      return "medium";
-    if (id.includes("convnext_small") || id.includes("resnet34"))
-      return "large";
-    return "medium";
-  }
+  if (!showSizeBadge(model)) return null;
   if (model.size) {
     const k = model.size.toLowerCase().trim();
     if (API_SIZE_MAP[k]) return API_SIZE_MAP[k];
@@ -90,19 +96,7 @@ export function resolveFamily(
 ): ModelFamily {
   if (model.family) {
     const f = model.family as ModelFamily;
-    if (
-      [
-        "YOLO",
-        "RT-DETR",
-        "MobileNet",
-        "EfficientNet",
-        "ResNet",
-        "ConvNeXt",
-        "Khác",
-      ].includes(f)
-    ) {
-      return f;
-    }
+    if ((FAMILY_ORDER as string[]).includes(f)) return f;
   }
   return modelFamily(model.id);
 }
