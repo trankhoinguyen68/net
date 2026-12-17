@@ -4,6 +4,10 @@ import { useSearchParams } from "react-router-dom";
 import { api, subscribeRunEvents } from "../api/client";
 import type { Run, RunPreset } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
+
+function isPreviewRunId(id: string) {
+  return id.startsWith("preview-");
+}
 import { ICON } from "../components/icons";
 import {
   Button,
@@ -486,10 +490,18 @@ export function TrainPage() {
                     </p>
                     <p className="mt-1 text-xs text-muted">
                       {new Date(r.created_at).toLocaleString("vi-VN")} ·{" "}
-                      {statusVi[r.status] ?? r.status} · {r.device_name}
+                      {statusVi[r.status] ?? r.status}
+                      {isPreviewRunId(r.id)
+                        ? " · Xem trước"
+                        : r.device_name
+                          ? ` · ${r.device_name}`
+                          : ""}
                     </p>
                   </div>
-                  <Pill>{r.preset}</Pill>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isPreviewRunId(r.id) ? <PreviewBadge /> : null}
+                    <Pill>{r.preset}</Pill>
+                  </div>
                 </li>
               ))}
             </ul>

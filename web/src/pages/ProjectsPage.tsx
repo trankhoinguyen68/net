@@ -101,13 +101,9 @@ export function ProjectsPage() {
         action={
           <div className="flex items-center gap-2">
             {isPreview ? <PreviewBadge /> : null}
-            <Button
-              variant="secondary"
-              className="border-white/20 bg-white text-[#141414] hover:bg-[#e5e5e5]"
-              onClick={() => setShowForm(true)}
-            >
+            <Button variant="primary" onClick={() => setShowForm(true)}>
               <Plus className={ICON.sm} strokeWidth={ICON.stroke} />
-              Dự án mới
+              Tạo dự án
             </Button>
           </div>
         }
