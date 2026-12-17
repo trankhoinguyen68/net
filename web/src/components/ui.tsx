@@ -128,12 +128,15 @@ export function PageHeader({
 export function EmptyState({
   message,
   action,
+  icon,
 }: {
   message: string;
   action?: ReactNode;
+  icon?: ReactNode;
 }) {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
+      {icon ? <div className="mb-4 text-muted">{icon}</div> : null}
       <p className="max-w-md text-sm text-muted">{message}</p>
       {action ? <div className="mt-6">{action}</div> : null}
     </div>
@@ -204,6 +207,101 @@ export function Input({
       placeholder={placeholder}
       className={`w-full rounded-xl border border-border bg-[#1a1a1a] px-3 py-2.5 text-sm text-white placeholder:text-[#666] outline-none focus:border-accent/50 ${className}`}
     />
+  );
+}
+
+export function Slider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  format,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+  format?: (v: number) => string;
+}) {
+  const shown = format ? format(value) : String(value);
+  return (
+    <label className="block">
+      <div className="mb-2 flex items-center justify-between text-xs">
+        <span className="text-muted">{label}</span>
+        <span className="font-mono text-white">{shown}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[#333] accent-accent [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent"
+      />
+    </label>
+  );
+}
+
+export function Toggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+        checked ? "bg-accent" : "bg-[#404040]"
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+          checked ? "translate-x-5" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
+
+export function Segmented({
+  value,
+  onChange,
+  options,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <div className="inline-flex rounded-full border border-border bg-[#1a1a1a] p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
+            value === o.value
+              ? "bg-[#333] text-white"
+              : "text-muted hover:text-white"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
 

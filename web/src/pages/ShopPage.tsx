@@ -1,8 +1,16 @@
-import { Download, Search } from "lucide-react";
+import {
+  ArrowDownToLine,
+  CheckCircle2,
+  HardDrive,
+  Scale,
+  Search,
+  Shield,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { CatalogModel, Task } from "../api/types";
-import { useAsync } from "../hooks/useAsync";
+import { PreviewBadge } from "../components/PreviewBadge";
+import { ICON } from "../components/icons";
 import {
   Button,
   Card,
@@ -11,10 +19,15 @@ import {
   LoadingBlock,
   PageHeader,
   Pill,
+  Select,
   Tag,
 } from "../components/ui";
+import { useAsync } from "../hooks/useAsync";
+import { useEngineMode } from "../hooks/useEngineMode";
+import { previewCatalog } from "../lib/previewData";
 
 type Filter = "all" | Task;
+type Sort = "recommended" | "newest" | "lightest";
 
 const filters: { id: Filter; label: string }[] = [
   { id: "all", label: "Tất cả" },
@@ -27,22 +40,26 @@ function taskLabel(task: Task) {
 }
 
 export function ShopPage() {
+  const { engineUp } = useEngineMode();
   const { data, error, loading, reload } = useAsync(
     () => api.catalog(),
     [],
+    engineUp,
   );
+  const isPreview = !engineUp;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>("recommended");
+  const [selectedId, setSelectedId] = useState<string | null>("yolov8n");
   const [downloading, setDownloading] = useState<string | null>(null);
   const [dlError, setDlError] = useState<string | null>(null);
   const [localModels, setLocalModels] = useState<CatalogModel[] | null>(null);
 
-  const models = localModels ?? data?.models ?? [];
+  const models = localModels ?? (isPreview ? previewCatalog : data?.models ?? []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return models.filter((m) => {
+    let list = models.filter((m) => {
       if (filter !== "all" && m.task !== filter) return false;
       if (!q) return true;
       return (
@@ -51,21 +68,27 @@ export function ShopPage() {
         m.summary.toLowerCase().includes(q)
       );
     });
-  }, [models, query, filter]);
+    if (sort === "lightest") {
+      list = [...list].sort((a, b) => a.size_mb - b.size_mb);
+    } else if (sort === "newest") {
+      list = [...list].sort((a, b) => b.id.localeCompare(a.id));
+    }
+    return list;
+  }, [models, query, filter, sort]);
 
   const selected =
-    filtered.find((m) => m.id === selectedId) ??
-    filtered[0] ??
-    null;
+    filtered.find((m) => m.id === selectedId) ?? filtered[0] ?? null;
 
   const download = async (m: CatalogModel) => {
+    if (isPreview) {
+      setDlError("Engine chưa chạy — không thể tải trong chế độ xem trước.");
+      return;
+    }
     setDownloading(m.id);
     setDlError(null);
     try {
       const updated = await api.downloadCatalog(m.id);
-      setLocalModels(
-        models.map((x) => (x.id === updated.id ? updated : x)),
-      );
+      setLocalModels(models.map((x) => (x.id === updated.id ? updated : x)));
     } catch (e) {
       setDlError(e instanceof Error ? e.message : "Tải thất bại");
     } finally {
@@ -78,14 +101,15 @@ export function ShopPage() {
       <PageHeader
         title="Shop"
         subtitle="Khám phá và tải mô hình thị giác về máy."
+        action={isPreview ? <PreviewBadge /> : null}
       />
 
-      {error ? <ErrorBanner message={error} /> : null}
+      {engineUp && error ? <ErrorBanner message={error} /> : null}
       {dlError ? <ErrorBanner message={dlError} /> : null}
 
-      {loading ? (
+      {engineUp && loading ? (
         <LoadingBlock />
-      ) : error ? (
+      ) : engineUp && error ? (
         <Button variant="ghost" onClick={reload}>
           Thử lại
         </Button>
@@ -93,7 +117,10 @@ export function ShopPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="relative min-w-[200px] flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+              <Search
+                className={`absolute left-3 top-1/2 ${ICON.sm} -translate-y-1/2 text-muted`}
+                strokeWidth={ICON.stroke}
+              />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -117,41 +144,50 @@ export function ShopPage() {
                 </button>
               ))}
             </div>
+            <Select
+              value={sort}
+              onChange={(v) => setSort(v as Sort)}
+              className="!w-auto min-w-[140px]"
+              options={[
+                { value: "recommended", label: "Gợi ý" },
+                { value: "newest", label: "Mới" },
+                { value: "lightest", label: "Nhẹ nhất" },
+              ]}
+            />
           </div>
 
           <div className="flex min-h-0 flex-1 gap-4">
-            <Card className="flex w-[340px] shrink-0 flex-col overflow-hidden">
+            <Card className="flex w-[360px] shrink-0 flex-col overflow-hidden">
               <div className="border-b border-border px-4 py-3 text-xs font-medium text-muted">
                 Mô hình ({filtered.length})
               </div>
               <ul className="flex-1 overflow-y-auto">
-                {filtered.length === 0 ? (
-                  <li className="p-4 text-sm text-muted">Không có kết quả.</li>
-                ) : (
-                  filtered.map((m) => (
-                    <li key={m.id}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(m.id)}
-                        className={`w-full border-b border-border/50 px-4 py-3 text-left transition-colors hover:bg-card-hover ${
-                          selected?.id === m.id ? "bg-card-hover" : ""
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-white">
-                            {m.name}
-                          </span>
-                          {m.installed ? (
-                            <span className="h-2 w-2 rounded-full bg-accent" />
-                          ) : null}
-                        </div>
-                        <p className="mt-1 line-clamp-1 text-xs text-muted">
-                          {m.params} · {m.size_mb} MB
-                        </p>
-                      </button>
-                    </li>
-                  ))
-                )}
+                {filtered.map((m) => (
+                  <li key={m.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(m.id)}
+                      className={`w-full border-b border-border/50 px-4 py-3 text-left transition-colors hover:bg-card-hover ${
+                        selected?.id === m.id ? "bg-card-hover" : ""
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium text-white">
+                          {m.name}
+                        </span>
+                        {m.installed ? (
+                          <CheckCircle2
+                            className={`${ICON.sm} text-accent`}
+                            strokeWidth={ICON.stroke}
+                          />
+                        ) : null}
+                      </div>
+                      <p className="mt-1 line-clamp-1 text-xs text-muted">
+                        {m.params} · {m.size_mb} MB
+                      </p>
+                    </button>
+                  </li>
+                ))}
               </ul>
             </Card>
 
@@ -161,11 +197,13 @@ export function ShopPage() {
               ) : (
                 <div className="p-6">
                   <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <h2 className="text-xl font-semibold text-white">
                         {selected.name}
                       </h2>
-                      <p className="mt-1 text-sm text-muted">{selected.id}</p>
+                      <p className="mt-1 truncate text-sm text-muted">
+                        {selected.id}
+                      </p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Tag active>{taskLabel(selected.task)}</Tag>
                         <Tag>{selected.params}</Tag>
@@ -174,10 +212,15 @@ export function ShopPage() {
                     </div>
                     <Button
                       variant="primary"
-                      disabled={selected.installed || downloading === selected.id}
+                      disabled={
+                        selected.installed || downloading === selected.id
+                      }
                       onClick={() => download(selected)}
                     >
-                      <Download className="h-4 w-4" />
+                      <ArrowDownToLine
+                        className={ICON.sm}
+                        strokeWidth={ICON.stroke}
+                      />
                       {selected.installed
                         ? "Đã cài"
                         : downloading === selected.id
@@ -190,12 +233,26 @@ export function ShopPage() {
                     {selected.summary}
                   </p>
 
+                  <dl className="mt-6 grid gap-3 sm:grid-cols-2">
+                    <Detail
+                      icon={Scale}
+                      label="Task"
+                      value={taskLabel(selected.task)}
+                    />
+                    <Detail icon={HardDrive} label="Kích thước" value={`${selected.size_mb} MB`} />
+                    <Detail icon={Shield} label="Giấy phép" value={selected.license} />
+                    <Detail
+                      icon={CheckCircle2}
+                      label="Trạng thái"
+                      value={selected.installed ? "Đã cài" : "Chưa tải"}
+                    />
+                  </dl>
+
                   <div className="mt-6 flex flex-wrap gap-2">
-                    <Pill>{selected.size_mb} MB</Pill>
-                    <Pill>{selected.license}</Pill>
+                    <Pill>{selected.params}</Pill>
                     {selected.installed ? (
                       <Pill className="border-accent/30 text-accent">
-                        Đã cài trên máy
+                        Sẵn sàng trong Thư viện
                       </Pill>
                     ) : null}
                   </div>
@@ -205,6 +262,26 @@ export function ShopPage() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function Detail({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof Scale;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-border bg-[#1a1a1a] p-3">
+      <Icon className={`${ICON.sm} mt-0.5 text-muted`} strokeWidth={ICON.stroke} />
+      <div>
+        <p className="text-xs text-muted">{label}</p>
+        <p className="text-sm text-white">{value}</p>
+      </div>
     </div>
   );
 }

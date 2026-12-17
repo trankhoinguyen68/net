@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
+import { PreferencesProvider } from "./lib/preferences";
 import { ApiPage } from "./pages/ApiPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -9,6 +10,7 @@ import { TryPage } from "./pages/TryPage";
 
 export function App() {
   return (
+    <PreferencesProvider>
     <BrowserRouter>
       <Routes>
         <Route element={<Layout />}>
@@ -22,5 +24,6 @@ export function App() {
         </Route>
       </Routes>
     </BrowserRouter>
+    </PreferencesProvider>
   );
 }

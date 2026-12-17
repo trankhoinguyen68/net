@@ -1,29 +1,37 @@
-import { Upload } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { ImageIcon, Sliders, Upload, Zap } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Detection, InferResponse, LibraryModel } from "../api/types";
-import { useAsync } from "../hooks/useAsync";
+import { PreviewBadge } from "../components/PreviewBadge";
+import { ICON } from "../components/icons";
 import {
   Button,
   Card,
+  CardHeader,
   EmptyState,
   ErrorBanner,
+  Input,
   LoadingBlock,
   PageHeader,
   Pill,
   Select,
+  Slider,
+  Toggle,
 } from "../components/ui";
+import { useAsync } from "../hooks/useAsync";
+import { useDensity } from "../hooks/useDensity";
+import { useEngineMode } from "../hooks/useEngineMode";
+import { filterDetections } from "../lib/inferFilters";
+import { usePrefs } from "../lib/preferences";
+import { previewInferDetect, previewLibrary } from "../lib/previewData";
 
 function DetectionOverlay({
   detections,
-  naturalW,
-  naturalH,
+  showLabels,
 }: {
   detections: Detection[];
-  naturalW: number;
-  naturalH: number;
+  showLabels: boolean;
 }) {
-  if (!naturalW || !naturalH) return null;
   return (
     <svg className="pointer-events-none absolute inset-0 h-full w-full">
       {detections.map((d, i) => {
@@ -32,7 +40,7 @@ function DetectionOverlay({
         const w = d.w * 100;
         const h = d.h * 100;
         return (
-          <g key={i}>
+          <g key={`${d.label}-${i}`}>
             <rect
               x={`${x}%`}
               y={`${y}%`}
@@ -42,15 +50,17 @@ function DetectionOverlay({
               stroke="#3DDC97"
               strokeWidth="2"
             />
-            <text
-              x={`${x}%`}
-              y={`${Math.max(y - 1, 0)}%`}
-              fill="#3DDC97"
-              fontSize="11"
-              fontFamily="system-ui"
-            >
-              {d.label} {(d.conf * 100).toFixed(0)}%
-            </text>
+            {showLabels ? (
+              <text
+                x={`${x}%`}
+                y={`${Math.max(y - 0.5, 2)}%`}
+                fill="#3DDC97"
+                fontSize="11"
+                fontFamily="system-ui"
+              >
+                {d.label} {(d.conf * 100).toFixed(0)}%
+              </text>
+            ) : null}
           </g>
         );
       })}
@@ -59,31 +69,67 @@ function DetectionOverlay({
 }
 
 export function TryPage() {
-  const { data, error, loading, reload } = useAsync(
-    () => api.library(),
-    [],
-  );
-  const models = (data?.models ?? []).filter((m) => m.device_ready);
+  const { engineUp } = useEngineMode();
+  const { prefs, setTry } = usePrefs();
+  const density = useDensity();
+  const libQ = useAsync(() => api.library(), [], engineUp);
+
+  const isPreview = !engineUp;
+  const models: LibraryModel[] = isPreview
+    ? previewLibrary
+    : (libQ.data?.models ?? []).filter((m) => m.device_ready);
+
   const [modelId, setModelId] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [imgSize, setImgSize] = useState({ w: 0, h: 0 });
   const [inferring, setInferring] = useState(false);
   const [inferError, setInferError] = useState<string | null>(null);
   const [result, setResult] = useState<InferResponse | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const tryP = prefs.try;
   const pickModel = modelId || models[0]?.id || "";
+
+  const filteredDetections = useMemo(() => {
+    if (!result || result.task !== "detect") return [];
+    return filterDetections(result.detections, {
+      confidence: tryP.confidence,
+      iou: tryP.iou,
+      maxBoxes: tryP.maxBoxes,
+      classFilter: tryP.classFilter,
+    });
+  }, [result, tryP]);
+
+  const loadDemo = useCallback(() => {
+    void fetch("/samples/demo.svg")
+      .then((r) => r.blob())
+      .then((blob) => {
+        const f = new File([blob], "demo.svg", { type: "image/svg+xml" });
+        setFile(f);
+        setResult(null);
+        setInferError(null);
+        setPreview("/samples/demo.svg");
+      });
+  }, []);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("demo") === "1") loadDemo();
+  }, [loadDemo]);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("infer") === "1" && file && pickModel && !result && !inferring) {
+      void runInfer();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file, pickModel]);
 
   const onFile = useCallback((f: File) => {
     setFile(f);
     setResult(null);
     setInferError(null);
-    const url = URL.createObjectURL(f);
-    setPreview(url);
-    const img = new Image();
-    img.onload = () => setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
-    img.src = url;
+    setPreview(URL.createObjectURL(f));
   }, []);
 
   const runInfer = async () => {
@@ -92,8 +138,13 @@ export function TryPage() {
     setInferError(null);
     setResult(null);
     try {
-      const res = await api.infer(pickModel, file);
-      setResult(res);
+      if (isPreview) {
+        await new Promise((r) => setTimeout(r, 400));
+        setResult({ ...previewInferDetect, model_id: pickModel });
+      } else {
+        const res = await api.infer(pickModel, file);
+        setResult(res);
+      }
     } catch (e) {
       setInferError(e instanceof Error ? e.message : "Suy luận thất bại");
     } finally {
@@ -107,154 +158,237 @@ export function TryPage() {
     if (f?.type.startsWith("image/")) onFile(f);
   };
 
+  const loading = engineUp && libQ.loading;
+  const loadErr = engineUp ? libQ.error : null;
+
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className={density.page}>
       <PageHeader
         title="Thử"
-        subtitle="Chọn mô hình đã cài, thả ảnh và xem kết quả suy luận."
+        subtitle="Chọn mô hình, tinh chỉnh ngưỡng và xem suy luận trên ảnh."
+        action={isPreview ? <PreviewBadge /> : null}
       />
 
-      {error ? <ErrorBanner message={error} /> : null}
+      {loadErr ? <ErrorBanner message={loadErr} /> : null}
 
       {loading ? (
         <LoadingBlock />
       ) : models.length === 0 ? (
-        <EmptyState message="Chưa có mô hình sẵn sàng. Vào Shop để tải mô hình, hoặc chờ engine chạy." />
+        <EmptyState message="Chưa có mô hình sẵn sàng. Vào Shop để tải mô hình." />
       ) : (
-        <div className="space-y-4">
-          <Card className="p-5">
-            <label className="mb-2 block text-sm text-muted">Mô hình</label>
-            <Select
-              value={pickModel}
-              onChange={setModelId}
-              options={models.map((m: LibraryModel) => ({
-                value: m.id,
-                label: `${m.name} (${m.task})`,
-              }))}
-            />
-          </Card>
+        <div className={`grid gap-6 lg:grid-cols-[1fr_300px] ${density.stack}`}>
+          <div className={density.stack}>
+            <Card className={density.cardPad}>
+              <label className="mb-2 flex items-center gap-2 text-sm text-muted">
+                <ImageIcon className={ICON.sm} strokeWidth={ICON.stroke} />
+                Mô hình
+              </label>
+              <Select
+                value={pickModel}
+                onChange={setModelId}
+                options={models.map((m) => ({
+                  value: m.id,
+                  label: `${m.name} (${m.task})`,
+                }))}
+              />
+            </Card>
 
-          <Card className="relative overflow-hidden p-0">
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={onDrop}
-            >
-            <input
-              ref={inputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onFile(f);
-              }}
-            />
-            {!preview ? (
-              <button
-                type="button"
-                onClick={() => inputRef.current?.click()}
-                className="flex w-full flex-col items-center justify-center gap-3 py-20 text-muted transition-colors hover:bg-card-hover"
-              >
-                <Upload className="h-8 w-8 opacity-50" />
-                <span className="text-sm">Thả ảnh hoặc bấm để chọn</span>
-              </button>
-            ) : (
-              <div className="relative flex justify-center bg-[#0a0a0a] p-4">
-                <div className="relative inline-block max-h-[480px] max-w-full">
-                  <img
-                    src={preview}
-                    alt="Xem trước"
-                    className="max-h-[480px] max-w-full object-contain"
-                  />
-                  {result?.task === "detect" ? (
-                    <DetectionOverlay
-                      detections={result.detections}
-                      naturalW={imgSize.w}
-                      naturalH={imgSize.h}
-                    />
-                  ) : null}
-                </div>
+            <Card className="relative overflow-hidden p-0">
+              <div onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+                <input
+                  ref={inputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onFile(f);
+                  }}
+                />
+                {!preview ? (
+                  <div className="flex flex-col items-center py-20">
+                    <button
+                      type="button"
+                      onClick={() => inputRef.current?.click()}
+                      className="flex w-full flex-col items-center justify-center gap-3 py-8 text-muted transition-colors hover:bg-card-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent/40"
+                    >
+                      <Upload className="h-8 w-8 opacity-50" strokeWidth={ICON.stroke} />
+                      <span className="text-sm">Thả ảnh hoặc bấm để chọn</span>
+                    </button>
+                    <Button variant="ghost" className="mt-2 text-xs" onClick={loadDemo}>
+                      Dùng ảnh mẫu
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="relative flex justify-center bg-[#0a0a0a] p-4">
+                    <div className="relative inline-block max-h-[520px] max-w-full">
+                      <img
+                        src={preview}
+                        alt="Xem trước"
+                        className="max-h-[520px] max-w-full object-contain"
+                        style={{ maxWidth: tryP.imageSize }}
+                      />
+                      {result?.task === "detect" ? (
+                        <DetectionOverlay
+                          detections={filteredDetections}
+                          showLabels={tryP.showLabels}
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-            </div>
-          </Card>
+            </Card>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              disabled={!file || inferring}
-              onClick={runInfer}
-            >
-              {inferring ? "Đang suy luận…" : "Suy luận"}
-            </Button>
-            {preview ? (
+            <div className="flex flex-wrap items-center gap-3">
               <Button
-                variant="ghost"
-                onClick={() => {
-                  setPreview(null);
-                  setFile(null);
-                  setResult(null);
-                }}
+                variant="primary"
+                disabled={!file || inferring}
+                onClick={runInfer}
               >
-                Xóa ảnh
+                <Zap className={ICON.sm} strokeWidth={ICON.stroke} />
+                {inferring ? "Đang suy luận…" : "Suy luận"}
               </Button>
+              {preview ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setPreview(null);
+                    setFile(null);
+                    setResult(null);
+                  }}
+                >
+                  Xóa ảnh
+                </Button>
+              ) : null}
+            </div>
+
+            {inferError ? <ErrorBanner message={inferError} /> : null}
+
+            {result ? (
+              <Card className={density.cardPad}>
+                <div className="mb-4 flex flex-wrap gap-2">
+                  <Pill>{result.latency_ms} ms</Pill>
+                  <Pill className="max-w-[180px] truncate">
+                    {result.device_name}
+                  </Pill>
+                  <Pill>{result.task}</Pill>
+                  <Pill>conf ≥ {tryP.confidence}</Pill>
+                  <Pill>IoU {tryP.iou}</Pill>
+                  <Pill>max {tryP.maxBoxes}</Pill>
+                  <Pill>{tryP.imageSize}px</Pill>
+                </div>
+                {result.task === "classify" ? (
+                  <ul className="space-y-2">
+                    {result.classes
+                      .filter((c) => c.conf >= tryP.confidence)
+                      .filter((c) =>
+                        tryP.classFilter
+                          ? c.label
+                              .toLowerCase()
+                              .includes(tryP.classFilter.toLowerCase())
+                          : true,
+                      )
+                      .slice(0, tryP.maxBoxes)
+                      .map((c) => (
+                        <li
+                          key={c.label}
+                          className="flex items-center justify-between text-sm"
+                        >
+                          <span>{c.label}</span>
+                          <span className="text-accent">
+                            {(c.conf * 100).toFixed(1)}%
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                ) : (
+                  <ul className="space-y-2 text-sm">
+                    {filteredDetections.length === 0 ? (
+                      <li className="text-muted">
+                        Không còn detection sau lọc.
+                      </li>
+                    ) : (
+                      filteredDetections.map((d, i) => (
+                        <li key={i} className="flex justify-between gap-4">
+                          <span>{d.label}</span>
+                          <span className="shrink-0 text-muted">
+                            {(d.conf * 100).toFixed(1)}%
+                          </span>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                )}
+              </Card>
             ) : null}
           </div>
 
-          {inferError ? <ErrorBanner message={inferError} /> : null}
-
-          {result ? (
-            <Card className="p-5">
-              <div className="mb-4 flex flex-wrap gap-2">
-                <Pill>{result.latency_ms} ms</Pill>
-                <Pill>{result.device_name}</Pill>
-                <Pill>{result.task}</Pill>
+          <Card>
+            <CardHeader
+              title="Điều chỉnh"
+              subtitle="Lọc client-side trên kết quả API"
+              action={
+                <Sliders className={ICON.sm} strokeWidth={ICON.stroke} />
+              }
+            />
+            <div className={`space-y-4 ${density.cardPad}`}>
+              <Slider
+                label="Confidence"
+                value={tryP.confidence}
+                min={0.05}
+                max={0.95}
+                step={0.05}
+                format={(v) => v.toFixed(2)}
+                onChange={(v) => setTry({ confidence: v })}
+              />
+              <Slider
+                label="IoU (NMS)"
+                value={tryP.iou}
+                min={0.1}
+                max={0.9}
+                step={0.05}
+                format={(v) => v.toFixed(2)}
+                onChange={(v) => setTry({ iou: v })}
+              />
+              <Slider
+                label="Max detections"
+                value={tryP.maxBoxes}
+                min={1}
+                max={300}
+                step={1}
+                onChange={(v) => setTry({ maxBoxes: v })}
+              />
+              <Slider
+                label="Kích thước hiển thị"
+                value={tryP.imageSize}
+                min={320}
+                max={1280}
+                step={32}
+                onChange={(v) => setTry({ imageSize: v })}
+              />
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted">Nhãn trên ảnh</span>
+                <Toggle
+                  checked={tryP.showLabels}
+                  onChange={(v) => setTry({ showLabels: v })}
+                  label="Nhãn"
+                />
               </div>
-              {result.task === "classify" ? (
-                <ul className="space-y-2">
-                  {result.classes.length === 0 ? (
-                    <li className="text-sm text-muted">Không có kết quả.</li>
-                  ) : (
-                    result.classes.map((c) => (
-                      <li
-                        key={c.label}
-                        className="flex items-center justify-between text-sm"
-                      >
-                        <span>{c.label}</span>
-                        <span className="text-accent">
-                          {(c.conf * 100).toFixed(1)}%
-                        </span>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              ) : (
-                <ul className="space-y-2 text-sm">
-                  {result.detections.length === 0 ? (
-                    <li className="text-muted">Không phát hiện đối tượng.</li>
-                  ) : (
-                    result.detections.map((d, i) => (
-                      <li key={i} className="flex justify-between gap-4">
-                        <span>{d.label}</span>
-                        <span className="shrink-0 text-muted">
-                          {(d.conf * 100).toFixed(1)}% · xywh ({d.x.toFixed(3)},{" "}
-                          {d.y.toFixed(3)}, {d.w.toFixed(3)}, {d.h.toFixed(3)})
-                        </span>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              )}
-            </Card>
-          ) : null}
+              <div>
+                <label className="mb-2 block text-xs text-muted">
+                  Lọc lớp (chuỗi)
+                </label>
+                <Input
+                  value={tryP.classFilter}
+                  onChange={(v) => setTry({ classFilter: v })}
+                  placeholder="vd: person, car"
+                />
+              </div>
+            </div>
+          </Card>
         </div>
       )}
-
-      {!loading && error ? (
-        <Button variant="ghost" className="mt-4" onClick={reload}>
-          Thử lại
-        </Button>
-      ) : null}
     </div>
   );
 }
