@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import threading
 import time
 from pathlib import Path
@@ -15,19 +16,35 @@ from net.weights import load_mobilenet
 
 _lock = threading.Lock()
 _cache: dict[tuple[str, str, str], object] = {}
+_MAX_DET = 10000
 
 
-def infer_image(model_id: str, image: Image.Image) -> dict:
+def parse_thresholds(
+    conf: str | None,
+    iou: str | None,
+    max_det: str | None,
+) -> tuple[float | None, float | None, int | None]:
+    return _parse_unit(conf, "conf"), _parse_unit(iou, "iou"), _parse_max_det(max_det)
+
+
+def infer_image(
+    model_id: str,
+    image: Image.Image,
+    *,
+    conf: float | None = None,
+    iou: float | None = None,
+    max_det: int | None = None,
+) -> dict:
     row = require_model(model_id)
     info = device_info()
     device = info["device"]
     started = time.perf_counter()
     if row["task"] == "detect":
-        detections = _detect(row, image.convert("RGB"), device)
+        detections = _detect(row, image.convert("RGB"), device, conf=conf, iou=iou, max_det=max_det)
         classes: list[dict] = []
     else:
         detections = []
-        classes = _classify(row, image.convert("RGB"), device)
+        classes = _classify(row, image.convert("RGB"), device, conf=conf)
     return {
         "model_id": model_id,
         "task": row["task"],
@@ -39,7 +56,7 @@ def infer_image(model_id: str, image: Image.Image) -> dict:
     }
 
 
-def _classify(row: dict, image: Image.Image, device: str) -> list[dict]:
+def _classify(row: dict, image: Image.Image, device: str, conf: float | None = None) -> list[dict]:
     key = (row["id"], device, str(Path(row["path"]).stat().st_mtime_ns))
     with _lock:
         cached = _cache.get(key)
@@ -67,14 +84,24 @@ def _classify(row: dict, image: Image.Image, device: str) -> list[dict]:
     probs = torch.softmax(logits, dim=1)[0]
     k = min(5, int(probs.shape[0]))
     values, indices = torch.topk(probs, k)
+    cutoff = 0.0 if conf is None else conf
     results = []
-    for conf, index in zip(values.tolist(), indices.tolist()):
+    for score, index in zip(values.tolist(), indices.tolist()):
+        if float(score) < cutoff:
+            continue
         label = classes[index] if index < len(classes) else str(index)
-        results.append({"label": label, "conf": round(float(conf), 4)})
+        results.append({"label": label, "conf": round(float(score), 4)})
     return results
 
 
-def _detect(row: dict, image: Image.Image, device: str) -> list[dict]:
+def _detect(
+    row: dict,
+    image: Image.Image,
+    device: str,
+    conf: float | None = None,
+    iou: float | None = None,
+    max_det: int | None = None,
+) -> list[dict]:
     from ultralytics import YOLO
 
     key = (row["id"], device, str(Path(row["path"]).stat().st_mtime_ns))
@@ -92,7 +119,12 @@ def _detect(row: dict, image: Image.Image, device: str) -> list[dict]:
         pass
     array = np.array(image)
     imgsz = int(row.get("imgsz") or 640)
-    results = model.predict(source=array, device=dev, verbose=False, imgsz=imgsz, conf=0.25)
+    predict_args: dict = {"conf": 0.25 if conf is None else conf}
+    if iou is not None:
+        predict_args["iou"] = iou
+    if max_det is not None:
+        predict_args["max_det"] = max_det
+    results = model.predict(source=array, device=dev, verbose=False, imgsz=imgsz, **predict_args)
     result = results[0]
     height, width = result.orig_shape
     names = result.names or {}
@@ -119,3 +151,32 @@ def _detect(row: dict, image: Image.Image, device: str) -> list[dict]:
 
 def _clamp(value: float) -> float:
     return round(max(0.0, min(1.0, value)), 6)
+
+
+def _parse_unit(value: str | None, field: str) -> float | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text == "":
+        return None
+    try:
+        number = float(text)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} phải nằm trong khoảng 0 đến 1") from exc
+    if not math.isfinite(number) or number < 0.0 or number > 1.0:
+        raise ValueError(f"{field} phải nằm trong khoảng 0 đến 1")
+    return number
+
+
+def _parse_max_det(value: str | None) -> int | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text == "":
+        return None
+    if len(text) > 5 or not text.isdigit():
+        raise ValueError(f"max_det phải là số nguyên từ 1 đến {_MAX_DET}")
+    number = int(text)
+    if number < 1 or number > _MAX_DET:
+        raise ValueError(f"max_det phải là số nguyên từ 1 đến {_MAX_DET}")
+    return number
