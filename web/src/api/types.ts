@@ -1,0 +1,152 @@
+export type Device = "cpu" | "cuda" | "mps";
+
+export interface Health {
+  ok: boolean;
+  device: Device;
+  device_name: string;
+  vram_gb: number | null;
+  ram_gb: number;
+}
+
+export type Task = "detect" | "classify";
+
+export interface CatalogModel {
+  id: string;
+  name: string;
+  task: Task;
+  params: string;
+  size_mb: number;
+  license: string;
+  summary: string;
+  installed: boolean;
+}
+
+export interface CatalogResponse {
+  models: CatalogModel[];
+}
+
+export type ModelSource = "shop" | "trained";
+
+export interface LibraryModel {
+  id: string;
+  name: string;
+  task: Task;
+  source: ModelSource;
+  size_mb: number;
+  device_ready: boolean;
+}
+
+export interface LibraryResponse {
+  models: LibraryModel[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface ProjectsResponse {
+  projects: Project[];
+}
+
+export interface Dataset {
+  id: string;
+  name: string;
+  task: Task;
+  images: number;
+  classes: number;
+  sample: boolean;
+}
+
+export interface DatasetsResponse {
+  datasets: Dataset[];
+}
+
+export type RunPreset = "fast" | "standard" | "custom";
+export type RunStatus = "queued" | "running" | "done" | "error";
+
+export interface RunMetric {
+  step: number;
+  loss: number;
+}
+
+export interface Run {
+  id: string;
+  model_id: string;
+  dataset_id: string;
+  project_id: string;
+  preset: RunPreset;
+  status: RunStatus;
+  device: Device;
+  device_name: string;
+  epochs: number;
+  batch: number;
+  imgsz: number;
+  lr: number;
+  metrics: RunMetric[];
+  log: string;
+  error?: string;
+  created_at: string;
+}
+
+export interface RunsResponse {
+  runs: Run[];
+}
+
+export interface CreateRunBody {
+  model_id: string;
+  dataset_id: string;
+  project_id?: string;
+  preset: RunPreset;
+  epochs?: number;
+  batch?: number;
+  imgsz?: number;
+  lr?: number;
+}
+
+export interface Detection {
+  label: string;
+  conf: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ClassProb {
+  label: string;
+  conf: number;
+}
+
+export interface InferResponse {
+  model_id: string;
+  task: Task;
+  device: Device;
+  device_name: string;
+  latency_ms: number;
+  detections: Detection[];
+  classes: ClassProb[];
+}
+
+export interface Settings {
+  token: string;
+  port: number;
+  lan_urls: string[];
+}
+
+export interface CreateProjectBody {
+  name: string;
+  notes?: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}

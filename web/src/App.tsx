@@ -1,0 +1,26 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Layout } from "./components/Layout";
+import { ApiPage } from "./pages/ApiPage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { ProjectsPage } from "./pages/ProjectsPage";
+import { ShopPage } from "./pages/ShopPage";
+import { TrainPage } from "./pages/TrainPage";
+import { TryPage } from "./pages/TryPage";
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<TryPage />} />
+          <Route path="shop" element={<ShopPage />} />
+          <Route path="train" element={<TrainPage />} />
+          <Route path="api" element={<ApiPage />} />
+          <Route path="library" element={<LibraryPage />} />
+          <Route path="projects" element={<ProjectsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
+}
