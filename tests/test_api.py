@@ -15,6 +15,8 @@ os.environ["NET_PORT"] = "8787"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from net.app import create_app  # noqa: E402
+from net.export import build_dataset_zip  # noqa: E402
+from net.util import NotFound  # noqa: E402
 
 
 def _png(color: tuple[int, int, int] = (200, 10, 10)) -> bytes:
@@ -184,6 +186,347 @@ class ApiTests(unittest.TestCase):
             ).status_code,
             404,
         )
+
+    def test_export_hand_labeled_and_samples(self) -> None:
+        created = self.client.post("/api/datasets", json={"name": "Tay", "task": "classify"}).json()
+        uploaded = self.client.post(
+            f"/api/datasets/{created['id']}/images",
+            files=[("files", ("mot.png", _png(), "image/png"))],
+        )
+        self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        image_id = uploaded.json()["images"][0]["id"]
+        labeled = self.client.put(
+            f"/api/datasets/{created['id']}/images/{image_id}/labels",
+            json={"labels": [{"class_name": "do"}]},
+        )
+        self.assertEqual(labeled.status_code, 200, labeled.text)
+        exported = self.client.get(f"/api/datasets/{created['id']}/export")
+        self.assertEqual(exported.status_code, 200, exported.text)
+        self.assertIn("application/zip", exported.headers["content-type"])
+        self.assertIn("attachment", exported.headers["content-disposition"])
+        self.assertIn(f'{created["id"]}.zip', exported.headers["content-disposition"])
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+            names = archive.namelist()
+            self.assertIn("labels.json", names)
+            self.assertIn("do/mot.png", names)
+            self.assertEqual(archive.read("do/mot.png"), _png())
+            manifest = json_loads(archive.read("labels.json"))
+            self.assertEqual(manifest["task"], "classify")
+            self.assertEqual(manifest["classes"], ["do"])
+            self.assertEqual(manifest["images"][0]["file"], "do/mot.png")
+            self.assertEqual(manifest["images"][0]["class_name"], "do")
+            for name in names:
+                self.assertFalse(name.startswith("/"))
+                self.assertNotIn("..", name.split("/"))
+
+        detect = self.client.post("/api/datasets", json={"name": "Hop tay", "task": "detect"}).json()
+        up = self.client.post(
+            f"/api/datasets/{detect['id']}/images",
+            files=[("files", ("anh.png", _png((10, 10, 10)), "image/png"))],
+        )
+        self.assertEqual(up.status_code, 200, up.text)
+        image_id = up.json()["images"][0]["id"]
+        boxed = self.client.put(
+            f"/api/datasets/{detect['id']}/images/{image_id}/labels",
+            json={"labels": [{"class_name": "xe", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}]},
+        )
+        self.assertEqual(boxed.status_code, 200, boxed.text)
+        exported = self.client.get(f"/api/datasets/{detect['id']}/export")
+        self.assertEqual(exported.status_code, 200, exported.text)
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+            names = archive.namelist()
+            self.assertEqual(sorted(names), ["data.yaml", "images/anh.png", "labels/anh.txt"])
+            self.assertEqual(archive.read("images/anh.png"), _png((10, 10, 10)))
+            self.assertEqual(
+                archive.read("labels/anh.txt").decode(),
+                "0 0.250000 0.400000 0.300000 0.400000\n",
+            )
+            spec = archive.read("data.yaml").decode()
+            self.assertIn("nc: 1", spec)
+            self.assertIn("0: 'xe'", spec)
+
+        classify_sample = self.client.get("/api/datasets/sample-classify/export")
+        self.assertEqual(classify_sample.status_code, 200, classify_sample.text)
+        with zipfile.ZipFile(io.BytesIO(classify_sample.content)) as archive:
+            names = archive.namelist()
+            self.assertIn("labels.json", names)
+            self.assertTrue(any(name.startswith("circle/") and name.endswith(".png") for name in names))
+            self.assertTrue(any(name.startswith("square/") and name.endswith(".png") for name in names))
+            manifest = json_loads(archive.read("labels.json"))
+            self.assertEqual(set(manifest["classes"]), {"circle", "square"})
+            self.assertGreaterEqual(len(manifest["images"]), 8)
+
+        detect_sample = self.client.get("/api/datasets/sample-detect/export")
+        self.assertEqual(detect_sample.status_code, 200, detect_sample.text)
+        with zipfile.ZipFile(io.BytesIO(detect_sample.content)) as archive:
+            names = archive.namelist()
+            self.assertIn("data.yaml", names)
+            self.assertTrue(any(name.startswith("images/") and name.endswith(".png") for name in names))
+            self.assertTrue(any(name.startswith("labels/") and name.endswith(".txt") for name in names))
+            spec = archive.read("data.yaml").decode()
+            self.assertIn("hop", spec)
+            label = archive.read("labels/hop-0.txt").decode().split()
+            self.assertEqual(len(label), 5)
+            self.assertEqual(label[0], "0")
+
+    def test_export_unknown_and_path_escape(self) -> None:
+        from pathlib import Path
+
+        missing = self.client.get("/api/datasets/does-not-exist/export")
+        self.assertEqual(missing.status_code, 404)
+
+        secret = Path("/tmp/net-export-secret.txt")
+        secret.write_text("TOP-SECRET-EXPORT", encoding="utf-8")
+        self.addCleanup(lambda: secret.unlink(missing_ok=True))
+        outside = Path("/tmp/net-export-outside")
+        outside.mkdir(exist_ok=True)
+        marker = outside / "marker.txt"
+        marker.write_text("TOP-SECRET-EXPORT", encoding="utf-8")
+        self.addCleanup(lambda: marker.unlink(missing_ok=True))
+
+        escapes = [
+            "..",
+            "../..",
+            "../../..",
+            "/tmp/net-export-outside",
+            "sample-classify/../../../tmp/net-export-outside",
+            "..\\..\\tmp\\net-export-outside",
+            "a/../../tmp/net-export-outside",
+            "",
+            ".",
+        ]
+        for dataset_id in escapes:
+            with self.assertRaises(NotFound):
+                build_dataset_zip(dataset_id)
+            status, body = _raw_get(self.client.app, f"/api/datasets/{dataset_id}/export")
+            self.assertEqual(status, 404, dataset_id)
+            self.assertNotIn(b"TOP-SECRET-EXPORT", body)
+
+        smuggled = self.client.get("/api/datasets/..%2f..%2f..%2ftmp/net-export-outside/export")
+        self.assertEqual(smuggled.status_code, 404)
+        self.assertNotIn(b"TOP-SECRET-EXPORT", smuggled.content)
+
+        created = self.client.post("/api/datasets", json={"name": "Lo", "task": "classify"}).json()
+        uploaded = self.client.post(
+            f"/api/datasets/{created['id']}/images",
+            files=[("files", ("mot.png", _png(), "image/png"))],
+        )
+        image_id = uploaded.json()["images"][0]["id"]
+        self.client.put(
+            f"/api/datasets/{created['id']}/images/{image_id}/labels",
+            json={"labels": [{"class_name": "do"}]},
+        )
+        from net import db
+
+        image = db.get_image(created["id"], image_id)
+        assert image is not None
+        image["path"] = str(secret)
+        db.save_image(image)
+        exported = self.client.get(f"/api/datasets/{created['id']}/export")
+        self.assertEqual(exported.status_code, 200, exported.text)
+        self.assertNotIn(b"TOP-SECRET-EXPORT", exported.content)
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+            self.assertNotIn("do/mot.png", archive.namelist())
+
+    def test_infer_conf_cutoff_on_real_scores(self) -> None:
+        from pathlib import Path
+
+        from net import db
+
+        model_id = _install_flat_classifier()
+        row = db.get_model(model_id)
+        assert row is not None
+        weight = Path(row["path"])
+        self.addCleanup(lambda: weight.unlink(missing_ok=True))
+        low = _post_infer(self.client, model_id, conf="0.01")
+        high = _post_infer(self.client, model_id, conf="0.99")
+        self.assertEqual(low.status_code, 200, low.text)
+        self.assertEqual(high.status_code, 200, high.text)
+        low_classes = low.json()["classes"]
+        high_classes = high.json()["classes"]
+        self.assertGreater(len(low_classes), 0)
+        self.assertTrue(all("conf" in item and item["conf"] > 0 for item in low_classes))
+        self.assertTrue(all(item["conf"] >= 0.01 for item in low_classes))
+        self.assertTrue(all(item["conf"] < 0.99 for item in low_classes))
+        self.assertLess(len(high_classes), len(low_classes))
+        self.assertTrue(all(item["conf"] >= 0.99 for item in high_classes))
+        untouched = _post_infer(self.client, model_id)
+        explicit_zero = _post_infer(self.client, model_id, conf="0")
+        self.assertEqual(untouched.status_code, 200, untouched.text)
+        self.assertEqual(len(untouched.json()["classes"]), len(explicit_zero.json()["classes"]))
+        self.assertEqual(len(untouched.json()["classes"]), len(low_classes))
+
+        token = self.client.get("/api/settings").json()["token"]
+        v1_low = _post_infer(self.client, model_id, conf="0.01", path="/v1/infer", token=token)
+        v1_high = _post_infer(self.client, model_id, conf="0.99", path="/v1/infer", token=token)
+        self.assertEqual(v1_low.status_code, 200, v1_low.text)
+        self.assertEqual(v1_high.status_code, 200, v1_high.text)
+        self.assertLess(len(v1_high.json()["classes"]), len(v1_low.json()["classes"]))
+
+    def test_infer_thresholds_reject_out_of_range(self) -> None:
+        invalid = [
+            {"conf": "1.01"},
+            {"conf": "-0.01"},
+            {"conf": "nan"},
+            {"conf": "abc"},
+            {"iou": "1.5"},
+            {"iou": "-0.01"},
+            {"max_det": "0"},
+            {"max_det": "-1"},
+            {"max_det": "1.5"},
+            {"max_det": "10001"},
+        ]
+        for fields in invalid:
+            response = _post_infer(self.client, "missing-model", **fields)
+            self.assertEqual(response.status_code, 400, fields)
+        token = self.client.get("/api/settings").json()["token"]
+        denied = _post_infer(self.client, "missing-model", conf="2", path="/v1/infer", token=token)
+        self.assertEqual(denied.status_code, 400, denied.text)
+        for fields in ({"conf": "0"}, {"conf": "1"}, {"iou": "0"}, {"iou": "1"}, {"max_det": "1"}, {"max_det": "10000"}):
+            response = _post_infer(self.client, "missing-model", **fields)
+            self.assertEqual(response.status_code, 404, fields)
+
+    def test_detect_thresholds_reach_the_model(self) -> None:
+        import torch
+        from unittest.mock import MagicMock, patch
+
+        from net import db
+        from net.paths import data_dir
+        from net.util import now_iso
+
+        folder = data_dir() / "library" / "fake-yolo"
+        folder.mkdir(parents=True, exist_ok=True)
+        weight = folder / "model.pt"
+        weight.write_bytes(b"not-a-real-weight")
+        self.addCleanup(lambda: weight.unlink(missing_ok=True))
+        db.save_model(
+            {
+                "id": "fake-yolo",
+                "name": "Fake",
+                "task": "detect",
+                "source": "test",
+                "size_mb": 0.01,
+                "path": str(weight),
+                "device_ready": True,
+                "classes": ["a"],
+                "imgsz": 64,
+                "arch": "yolov8n",
+                "created_at": now_iso(),
+            }
+        )
+        box = MagicMock()
+        box.xyxy = torch.tensor([[0.0, 0.0, 4.0, 4.0]])
+        box.cls = torch.tensor([0.0])
+        box.conf = torch.tensor([0.8])
+        result = MagicMock()
+        result.orig_shape = (8, 8)
+        result.names = {0: "a"}
+        result.boxes = [box]
+        yolo = MagicMock()
+        yolo.predict.return_value = [result]
+        with patch("ultralytics.YOLO", return_value=yolo):
+            response = _post_infer(self.client, "fake-yolo", conf="0.4", iou="0.2", max_det="7")
+        self.assertEqual(response.status_code, 200, response.text)
+        kwargs = yolo.predict.call_args.kwargs
+        self.assertEqual(kwargs["conf"], 0.4)
+        self.assertEqual(kwargs["iou"], 0.2)
+        self.assertEqual(kwargs["max_det"], 7)
+        self.assertEqual(response.json()["detections"][0]["label"], "a")
+
+        yolo.predict.reset_mock()
+        again = _post_infer(self.client, "fake-yolo")
+        self.assertEqual(again.status_code, 200, again.text)
+        kwargs = yolo.predict.call_args.kwargs
+        self.assertEqual(kwargs["conf"], 0.25)
+        self.assertNotIn("iou", kwargs)
+        self.assertNotIn("max_det", kwargs)
+
+
+def json_loads(payload: bytes) -> dict:
+    import json
+
+    return json.loads(payload)
+
+
+def _post_infer(client: TestClient, model_id: str, path: str = "/api/infer", token: str | None = None, **fields: str):
+    data = {"model_id": model_id, **fields}
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    return client.post(path, data=data, files={"file": ("a.png", _png(), "image/png")}, headers=headers)
+
+
+def _install_flat_classifier() -> str:
+    from pathlib import Path
+
+    import torch.nn as nn
+    from torchvision.models import mobilenet_v3_small
+
+    from net import db
+    from net.paths import data_dir
+    from net.util import now_iso
+    from net.weights import save_mobilenet
+
+    model_id = "flat-classify"
+    existing = db.get_model(model_id)
+    if existing and Path(existing["path"]).is_file():
+        return model_id
+    model = mobilenet_v3_small(weights=None)
+    last = model.classifier[-1]
+    model.classifier[-1] = nn.Linear(last.in_features, 4)
+    nn.init.zeros_(model.classifier[-1].weight)
+    nn.init.zeros_(model.classifier[-1].bias)
+    path = data_dir() / "library" / model_id / "model.pt"
+    save_mobilenet(path, model, ["a", "b", "c", "d"], 224)
+    db.save_model(
+        {
+            "id": model_id,
+            "name": "Flat",
+            "task": "classify",
+            "source": "test",
+            "size_mb": 1,
+            "path": str(path),
+            "device_ready": True,
+            "classes": ["a", "b", "c", "d"],
+            "imgsz": 224,
+            "arch": "mobilenet_v3_small",
+            "created_at": now_iso(),
+        }
+    )
+    return model_id
+
+
+def _raw_get(app, path: str) -> tuple[int, bytes]:
+    import asyncio
+
+    status: dict = {}
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            status["code"] = message["status"]
+        elif message["type"] == "http.response.body":
+            status["body"] = status.get("body", b"") + message.get("body", b"")
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": [],
+        "client": ("127.0.0.1", 123),
+        "server": ("test", 80),
+    }
+
+    async def call():
+        await app(scope, receive, send)
+
+    asyncio.run(call())
+    return int(status["code"]), status.get("body", b"")
 
 
 if __name__ == "__main__":

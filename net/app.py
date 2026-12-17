@@ -28,7 +28,8 @@ from net.datasets import (
     require_dataset,
     set_labels,
 )
-from net.inference import infer_image
+from net.export import router as export_router
+from net.inference import infer_image, parse_thresholds
 from net.packages import (
     create_package,
     load_packages,
@@ -282,8 +283,14 @@ def create_app() -> FastAPI:
         )
 
     @app.post("/api/infer")
-    async def infer(file: UploadFile = File(...), model_id: str = Form(...)):
-        return await _infer_upload(file, model_id)
+    async def infer(
+        file: UploadFile = File(...),
+        model_id: str = Form(...),
+        conf: str | None = Form(None),
+        iou: str | None = Form(None),
+        max_det: str | None = Form(None),
+    ):
+        return await _infer_upload(file, model_id, conf, iou, max_det)
 
     @app.get("/api/settings")
     def settings():
@@ -321,8 +328,11 @@ def create_app() -> FastAPI:
         _auth: Annotated[None, Depends(_bearer)],
         file: UploadFile = File(...),
         model_id: str = Form(...),
+        conf: str | None = Form(None),
+        iou: str | None = Form(None),
+        max_det: str | None = Form(None),
     ):
-        return await _infer_upload(file, model_id)
+        return await _infer_upload(file, model_id, conf, iou, max_det)
 
     @app.get("/v1/models/{model_id}/download")
     def v1_weight(_auth: Annotated[None, Depends(_bearer)], model_id: str):
@@ -336,6 +346,7 @@ def create_app() -> FastAPI:
     def v1_package(_auth: Annotated[None, Depends(_bearer)], package_id: str):
         return _package_response(package_id)
 
+    app.include_router(export_router)
     _mount_ui(app)
     return app
 
@@ -349,7 +360,14 @@ def _bearer(authorization: Annotated[str | None, Header()] = None) -> None:
         raise HTTPException(status_code=401, detail="Sai token", headers={"WWW-Authenticate": "Bearer"})
 
 
-async def _infer_upload(file: UploadFile, model_id: str) -> dict:
+async def _infer_upload(
+    file: UploadFile,
+    model_id: str,
+    conf: str | None = None,
+    iou: str | None = None,
+    max_det: str | None = None,
+) -> dict:
+    parsed_conf, parsed_iou, parsed_max_det = parse_thresholds(conf, iou, max_det)
     data = await file.read()
     if len(data) > 25 * 1024 * 1024:
         raise ValueError("Ảnh quá lớn")
@@ -358,7 +376,13 @@ async def _infer_upload(file: UploadFile, model_id: str) -> dict:
         image.load()
     except Exception as exc:
         raise ValueError("File không phải ảnh") from exc
-    return infer_image(model_id, image)
+    return infer_image(
+        model_id,
+        image,
+        conf=parsed_conf,
+        iou=parsed_iou,
+        max_det=parsed_max_det,
+    )
 
 
 def _package_response(package_id: str) -> FileResponse:
