@@ -1,0 +1,29 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+
+def data_dir() -> Path:
+    override = os.environ.get("NET_DATA")
+    base = Path(override).expanduser() if override else Path.cwd() / "data"
+    return base
+
+
+def prepare_runtime() -> Path:
+    root = data_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    torch_home = root / "torch"
+    yolo_home = root / "ultralytics"
+    torch_home.mkdir(parents=True, exist_ok=True)
+    yolo_home.mkdir(parents=True, exist_ok=True)
+    (root / "datasets").mkdir(parents=True, exist_ok=True)
+    (root / "library").mkdir(parents=True, exist_ok=True)
+    (root / "runs").mkdir(parents=True, exist_ok=True)
+    (root / "packages").mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("TORCH_HOME", str(torch_home))
+    os.environ.setdefault("YOLO_CONFIG_DIR", str(yolo_home))
+    os.environ.setdefault("WANDB_DISABLED", "true")
+    os.environ.setdefault("WANDB_MODE", "disabled")
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    return root
