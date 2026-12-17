@@ -12,8 +12,10 @@ export type NavId =
   | "try"
   | "shop"
   | "train"
+  | "dataset"
   | "api"
   | "library"
+  | "package"
   | "projects";
 
 export type Density = "comfortable" | "compact";
@@ -43,8 +45,10 @@ const defaultPrefs: Preferences = {
     try: true,
     shop: true,
     train: true,
+    dataset: true,
     api: true,
     library: true,
+    package: true,
     projects: true,
   },
   density: "comfortable",

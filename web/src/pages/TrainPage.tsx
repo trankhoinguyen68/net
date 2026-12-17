@@ -1,6 +1,6 @@
 import { Box, Database, Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, subscribeRunEvents } from "../api/client";
 import type { Run, RunPreset } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
@@ -501,6 +501,19 @@ export function TrainPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {isPreviewRunId(r.id) ? <PreviewBadge /> : null}
                     <Pill>{r.preset}</Pill>
+                    {r.status === "done" ? (
+                      <Link
+                        to={`/package?model_id=${
+                          isPreviewRunId(r.id)
+                            ? "runs/demo-detect-v1"
+                            : encodeURIComponent(r.model_id)
+                        }`}
+                      >
+                        <Button variant="secondary" className="!py-1.5 text-xs">
+                          Đóng gói
+                        </Button>
+                      </Link>
+                    ) : null}
                   </div>
                 </li>
               ))}

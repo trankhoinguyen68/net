@@ -13,8 +13,10 @@ const navLabels: { id: NavId; label: string }[] = [
   { id: "try", label: "Thử" },
   { id: "shop", label: "Shop" },
   { id: "train", label: "Train" },
+  { id: "dataset", label: "Dữ liệu" },
   { id: "api", label: "API" },
   { id: "library", label: "Thư viện" },
+  { id: "package", label: "Đóng gói" },
   { id: "projects", label: "Dự án" },
 ];
 

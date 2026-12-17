@@ -60,6 +60,64 @@ export interface Dataset {
   sample: boolean;
 }
 
+export interface ClassifyLabel {
+  class_name: string;
+}
+
+export interface DetectLabel {
+  class_name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type DatasetImageLabel = ClassifyLabel | DetectLabel;
+
+export interface DatasetImage {
+  id: string;
+  name: string;
+  url?: string;
+  labels: DatasetImageLabel[];
+}
+
+export interface DatasetDetail {
+  id: string;
+  name: string;
+  task: Task;
+  classes: number;
+  images: DatasetImage[];
+}
+
+export interface CreateDatasetBody {
+  name: string;
+  task: Task;
+}
+
+export interface UploadImagesResponse {
+  images: { id: string; name: string }[];
+}
+
+export type PackageFormat = "onnx" | "pt" | "net";
+export type PackageStatus = "queued" | "running" | "done" | "error";
+
+export interface PackageJob {
+  id: string;
+  model_id: string;
+  format: PackageFormat;
+  status: PackageStatus;
+  filename: string;
+  size_mb: number;
+  error?: string;
+}
+
+export interface CreatePackageBody {
+  model_id: string;
+  format: PackageFormat;
+  imgsz: number;
+  include_labels: boolean;
+}
+
 export interface DatasetsResponse {
   datasets: Dataset[];
 }

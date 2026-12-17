@@ -1,17 +1,24 @@
 import type {
   CatalogModel,
   CatalogResponse,
+  CreateDatasetBody,
+  CreatePackageBody,
   CreateProjectBody,
   CreateRunBody,
+  Dataset,
+  DatasetDetail,
+  DatasetImage,
   DatasetsResponse,
   Health,
   InferResponse,
   LibraryResponse,
+  PackageJob,
   Project,
   ProjectsResponse,
   Run,
   RunsResponse,
   Settings,
+  UploadImagesResponse,
 } from "./types";
 
 function wrapProjects(
@@ -62,6 +69,61 @@ export const api = {
     }),
 
   datasets: () => request<DatasetsResponse>("/api/datasets"),
+
+  createDataset: (body: CreateDatasetBody) =>
+    request<Dataset>("/api/datasets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  dataset: (id: string) =>
+    request<DatasetDetail>(`/api/datasets/${encodeURIComponent(id)}`),
+
+  uploadDatasetImages: (datasetId: string, files: File[]) => {
+    const form = new FormData();
+    for (const f of files) form.append("files", f);
+    return request<UploadImagesResponse>(
+      `/api/datasets/${encodeURIComponent(datasetId)}/images`,
+      { method: "POST", body: form },
+    );
+  },
+
+  datasetImageUrl: (datasetId: string, imageId: string) =>
+    `/api/datasets/${encodeURIComponent(datasetId)}/images/${encodeURIComponent(imageId)}`,
+
+  putImageLabels: (
+    datasetId: string,
+    imageId: string,
+    labels: DatasetImage["labels"],
+  ) =>
+    request<DatasetImage>(
+      `/api/datasets/${encodeURIComponent(datasetId)}/images/${encodeURIComponent(imageId)}/labels`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ labels }),
+      },
+    ),
+
+  deleteDatasetImage: (datasetId: string, imageId: string) =>
+    request<void>(
+      `/api/datasets/${encodeURIComponent(datasetId)}/images/${encodeURIComponent(imageId)}`,
+      { method: "DELETE" },
+    ),
+
+  createPackage: (body: CreatePackageBody) =>
+    request<PackageJob>("/api/packages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  package: (id: string) =>
+    request<PackageJob>(`/api/packages/${encodeURIComponent(id)}`),
+
+  packageDownloadUrl: (id: string) =>
+    `/api/packages/${encodeURIComponent(id)}/download`,
 
   runs: () => request<RunsResponse>("/api/runs"),
 

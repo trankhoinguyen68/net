@@ -1,0 +1,656 @@
+import {
+  ArrowRight,
+  ImagePlus,
+  Tag,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { useSearchParams } from "react-router-dom";
+import { api } from "../api/client";
+import type {
+  DatasetDetail,
+  DatasetImage,
+  DetectLabel,
+  Task,
+} from "../api/types";
+import { PreviewBadge } from "../components/PreviewBadge";
+import { ICON } from "../components/icons";
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  Input,
+  PageHeader,
+  Pill,
+  Segmented,
+  Tag as UiTag,
+} from "../components/ui";
+import { useEngineMode } from "../hooks/useEngineMode";
+import {
+  appendPreviewImages,
+  createPreviewDataset,
+  deletePreviewImage,
+  filesToDataUrls,
+  getPreviewDataset,
+  isClassifyLabeled,
+  isDetectLabeled,
+  seedScreenshotDemo,
+  updatePreviewImage,
+} from "../lib/datasetPreviewStore";
+
+type Phase = "setup" | "desk";
+
+function isLabeled(img: DatasetImage, task: Task) {
+  return task === "classify" ? isClassifyLabeled(img) : isDetectLabeled(img);
+}
+
+function allClassNames(detail: DatasetDetail) {
+  const s = new Set<string>();
+  for (const img of detail.images) {
+    for (const l of img.labels) s.add(l.class_name);
+  }
+  return [...s];
+}
+
+export function DatasetPage() {
+  const { engineUp } = useEngineMode();
+  const isPreview = !engineUp;
+  const [search] = useSearchParams();
+
+  const [phase, setPhase] = useState<Phase>("setup");
+  const [name, setName] = useState("");
+  const [task, setTask] = useState<Task>("classify");
+  const [detail, setDetail] = useState<DatasetDetail | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [classInput, setClassInput] = useState("");
+  const [boxName, setBoxName] = useState("");
+  const [filterUnlabeled, setFilterUnlabeled] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const refreshFromPreview = useCallback(() => {
+    setDetail(getPreviewDataset());
+  }, []);
+
+  useEffect(() => {
+    const demo = search.get("demo");
+    if (demo === "classify" || demo === "detect") {
+      void seedScreenshotDemo(demo).then((d) => {
+        setDetail(d);
+        setPhase("desk");
+        const cur =
+          demo === "detect"
+            ? d.images[0]?.id
+            : d.images.find((i) => !isLabeled(i, d.task))?.id ??
+              d.images[0]?.id ??
+              null;
+        setCurrentId(cur ?? null);
+      });
+    } else if (isPreview) {
+      const existing = getPreviewDataset();
+      if (existing?.images.length) {
+        setDetail(existing);
+        setPhase("desk");
+        setCurrentId(existing.images[0]?.id ?? null);
+      }
+    }
+  }, [search, isPreview]);
+
+  const thumbnails = useMemo(() => {
+    if (!detail) return [];
+    let list = detail.images;
+    if (filterUnlabeled) {
+      list = list.filter((i) => !isLabeled(i, detail.task));
+    }
+    return list;
+  }, [detail, filterUnlabeled]);
+
+  const current = detail?.images.find((i) => i.id === currentId) ?? null;
+
+  const labeledCount = detail
+    ? detail.images.filter((i) => isLabeled(i, detail.task)).length
+    : 0;
+  const total = detail?.images.length ?? 0;
+
+  const chips = detail ? allClassNames(detail) : [];
+
+  const startUpload = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (!list.length || !name.trim()) return;
+    setUploading(true);
+    setError(null);
+    try {
+      if (isPreview) {
+        let d = getPreviewDataset();
+        if (!d || d.name !== name.trim() || d.task !== task) {
+          d = await createPreviewDataset(name.trim(), task);
+        }
+        const imgs = await filesToDataUrls(list);
+        appendPreviewImages(imgs);
+        const updated = getPreviewDataset()!;
+        setDetail(updated);
+        setPhase("desk");
+        setCurrentId(
+          updated.images.find((i) => !isLabeled(i, task))?.id ??
+            updated.images[0]?.id ??
+            null,
+        );
+      } else {
+        const ds = await api.createDataset({ name: name.trim(), task });
+        await api.uploadDatasetImages(ds.id, list);
+        const full = await api.dataset(ds.id);
+        full.images = full.images.map((img) => ({
+          ...img,
+          url: api.datasetImageUrl(ds.id, img.id),
+        }));
+        setDetail(full);
+        setPhase("desk");
+        setCurrentId(full.images[0]?.id ?? null);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không tạo được dataset");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const persistImage = async (image: DatasetImage) => {
+    if (!detail) return;
+    if (isPreview) {
+      updatePreviewImage(image);
+      refreshFromPreview();
+      setDetail(getPreviewDataset());
+    } else {
+      const updated = await api.putImageLabels(
+        detail.id,
+        image.id,
+        image.labels,
+      );
+      const url = api.datasetImageUrl(detail.id, image.id);
+      const merged = { ...updated, url };
+      setDetail({
+        ...detail,
+        images: detail.images.map((i) => (i.id === image.id ? merged : i)),
+        classes: new Set(
+          detail.images.flatMap((im) =>
+            im.id === image.id ? image.labels : im.labels,
+          ).map((l) => l.class_name),
+        ).size,
+      });
+    }
+  };
+
+  const labelClassify = async (className: string) => {
+    if (!current || !detail || !className.trim()) return;
+    const next = {
+      ...current,
+      labels: [{ class_name: className.trim() }],
+    };
+    await persistImage(next);
+    const nextId = nextUnlabeled(detail, current.id);
+    setCurrentId(nextId);
+    setClassInput("");
+  };
+
+  const nextUnlabeled = (d: DatasetDetail, afterId: string) => {
+    const idx = d.images.findIndex((i) => i.id === afterId);
+    const rest = [...d.images.slice(idx + 1), ...d.images.slice(0, idx)];
+    return rest.find((i) => !isLabeled(i, d.task))?.id ?? null;
+  };
+
+  const goNextImage = () => {
+    if (!detail || !currentId) return;
+    setCurrentId(nextUnlabeled(detail, currentId));
+  };
+
+  const removeImage = async (imageId: string) => {
+    if (!detail) return;
+    if (isPreview) {
+      deletePreviewImage(imageId);
+      refreshFromPreview();
+      const d = getPreviewDataset();
+      setDetail(d);
+      if (currentId === imageId) setCurrentId(d?.images[0]?.id ?? null);
+    } else {
+      await api.deleteDatasetImage(detail.id, imageId);
+      const full = await api.dataset(detail.id);
+      full.images = full.images.map((img) => ({
+        ...img,
+        url: api.datasetImageUrl(detail.id, img.id),
+      }));
+      setDetail(full);
+    }
+  };
+
+  if (phase === "setup") {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <PageHeader
+          title="Dữ liệu"
+          subtitle="Gom ảnh và gắn nhãn — như dán nhãn lên từng tấm."
+          action={isPreview ? <PreviewBadge /> : null}
+        />
+        {error ? <ErrorBanner message={error} /> : null}
+        <Card className="space-y-4 p-6">
+          <Input
+            value={name}
+            onChange={setName}
+            placeholder="Tên dataset"
+          />
+          <Segmented
+            value={task}
+            onChange={(v) => setTask(v as Task)}
+            options={[
+              { value: "classify", label: "Classify" },
+              { value: "detect", label: "Detect" },
+            ]}
+          />
+          <DropZone
+            onFiles={(f) => void startUpload(f)}
+            disabled={uploading || !name.trim()}
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  if (!detail) {
+    return <LoadingEmpty />;
+  }
+
+  return (
+    <div className="flex h-[calc(100vh-7rem)] flex-col">
+      <PageHeader
+        title={detail.name}
+        subtitle={`${detail.task === "classify" ? "Classify" : "Detect"} · ${labeledCount}/${total} đã gắn nhãn`}
+        action={isPreview ? <PreviewBadge /> : null}
+      />
+      {error ? <ErrorBanner message={error} /> : null}
+
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Pill>
+          <Tag className={ICON.sm} strokeWidth={ICON.stroke} />
+          {labeledCount}/{total} đã gắn nhãn
+        </Pill>
+        <button
+          type="button"
+          onClick={() => setFilterUnlabeled((v) => !v)}
+          className={`rounded-full px-3 py-1 text-xs ${
+            filterUnlabeled
+              ? "bg-accent/15 text-accent"
+              : "bg-[#333] text-muted"
+          }`}
+        >
+          Chưa gắn
+        </button>
+      </div>
+
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[200px_1fr]">
+        <Card className="flex flex-col overflow-hidden">
+          <div className="border-b border-border px-3 py-2 text-xs text-muted">
+            Ảnh
+          </div>
+          <ul className="flex-1 space-y-1 overflow-y-auto p-2">
+            {thumbnails.map((img) => (
+              <li key={img.id}>
+                <button
+                  type="button"
+                  onClick={() => setCurrentId(img.id)}
+                  className={`relative w-full overflow-hidden rounded-lg border ${
+                    currentId === img.id
+                      ? "border-accent"
+                      : "border-transparent"
+                  }`}
+                >
+                  <img
+                    src={img.url}
+                    alt=""
+                    className="aspect-square w-full object-cover"
+                  />
+                  {!isLabeled(img, detail.task) ? (
+                    <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-400" />
+                  ) : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <Card className="flex min-h-0 flex-col overflow-hidden p-4">
+          {!current ? (
+            <EmptyState message="Chọn ảnh bên trái." />
+          ) : detail.task === "classify" ? (
+            <ClassifyDesk
+              image={current}
+              chips={chips}
+              classInput={classInput}
+              onClassInput={setClassInput}
+              onChip={(c) => void labelClassify(c)}
+              onSubmit={() => void labelClassify(classInput)}
+            />
+          ) : (
+            <DetectDesk
+              image={current}
+              chips={chips}
+              boxName={boxName}
+              onBoxName={setBoxName}
+              onSave={async (labels) => {
+                await persistImage({ ...current, labels });
+                refreshFromPreview();
+                setDetail(isPreview ? getPreviewDataset() : detail);
+              }}
+              onNext={goNextImage}
+              onDeleteBox={(idx) => {
+                const labels = current.labels.filter((_, i) => i !== idx);
+                void persistImage({ ...current, labels });
+              }}
+              onDeleteImage={() => void removeImage(current.id)}
+            />
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function DropZone({
+  onFiles,
+  disabled,
+}: {
+  onFiles: (f: FileList) => void;
+  disabled?: boolean;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (e.dataTransfer.files.length) onFiles(e.dataTransfer.files);
+      }}
+      className="flex flex-col items-center rounded-2xl border-2 border-dashed border-border py-16 text-center"
+    >
+      <input
+        ref={ref}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => e.target.files && onFiles(e.target.files)}
+      />
+      <Upload className="mb-3 h-10 w-10 text-muted" strokeWidth={ICON.stroke} />
+      <p className="text-sm text-muted">Thả ảnh vào đây</p>
+      <Button
+        variant="primary"
+        className="mt-4"
+        disabled={disabled}
+        onClick={() => ref.current?.click()}
+      >
+        <ImagePlus className={ICON.sm} strokeWidth={ICON.stroke} />
+        Chọn ảnh
+      </Button>
+    </div>
+  );
+}
+
+function ClassifyDesk({
+  image,
+  chips,
+  classInput,
+  onClassInput,
+  onChip,
+  onSubmit,
+}: {
+  image: DatasetImage;
+  chips: string[];
+  classInput: string;
+  onClassInput: (v: string) => void;
+  onChip: (c: string) => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-1 items-center justify-center bg-[#0a0a0a] p-4">
+        <img
+          src={image.url}
+          alt=""
+          className="max-h-[min(52vh,520px)] max-w-full object-contain"
+        />
+      </div>
+      <div className="mt-4 space-y-3">
+        <p className="text-xs text-muted">Gắn nhãn cho ảnh này</p>
+        <div className="flex flex-wrap gap-2">
+          {chips.map((c) => (
+            <button key={c} type="button" onClick={() => onChip(c)}>
+              <UiTag active>{c}</UiTag>
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <div
+            className="flex-1"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onSubmit();
+            }}
+          >
+            <Input
+              value={classInput}
+              onChange={onClassInput}
+              placeholder="Tên lớp, Enter để lưu"
+            />
+          </div>
+          <Button variant="primary" onClick={onSubmit}>
+            Lưu
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DetectDesk({
+  image,
+  chips,
+  boxName,
+  onBoxName,
+  onSave,
+  onNext,
+  onDeleteBox,
+  onDeleteImage,
+}: {
+  image: DatasetImage;
+  chips: string[];
+  boxName: string;
+  onBoxName: (v: string) => void;
+  onSave: (labels: DatasetImage["labels"]) => void;
+  onNext: () => void;
+  onDeleteBox: (idx: number) => void;
+  onDeleteImage: () => void;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  } | null>(null);
+  const [pending, setPending] = useState<DetectLabel | null>(null);
+  const [natural, setNatural] = useState({ w: 1, h: 1 });
+
+  const labels = image.labels as DetectLabel[];
+
+  const toNorm = useCallback(
+    (clientX: number, clientY: number) => {
+      const wrap = wrapRef.current;
+      if (!wrap) return null;
+      const rect = wrap.getBoundingClientRect();
+      const scale = Math.min(
+        rect.width / natural.w,
+        rect.height / natural.h,
+      );
+      const dw = natural.w * scale;
+      const dh = natural.h * scale;
+      const ox = (rect.width - dw) / 2;
+      const oy = (rect.height - dh) / 2;
+      const lx = clientX - rect.left - ox;
+      const ly = clientY - rect.top - oy;
+      if (lx < 0 || ly < 0 || lx > dw || ly > dh) return null;
+      return { x: lx / dw, y: ly / dh };
+    },
+    [natural],
+  );
+
+  const onPointerDown = (e: ReactPointerEvent) => {
+    const p = toNorm(e.clientX, e.clientY);
+    if (!p) return;
+    setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+  };
+
+  const onPointerMove = (e: ReactPointerEvent) => {
+    if (!drag) return;
+    const p = toNorm(e.clientX, e.clientY);
+    if (!p) return;
+    setDrag({ ...drag, x1: p.x, y1: p.y });
+  };
+
+  const onPointerUp = () => {
+    if (!drag) return;
+    const x = Math.min(drag.x0, drag.x1);
+    const y = Math.min(drag.y0, drag.y1);
+    const w = Math.abs(drag.x1 - drag.x0);
+    const h = Math.abs(drag.y1 - drag.y0);
+    setDrag(null);
+    if (w < 0.02 || h < 0.02) return;
+    setPending({ class_name: boxName || "", x, y, w, h });
+  };
+
+  const commitBox = () => {
+    if (!pending || !boxName.trim()) return;
+    const next = [
+      ...labels,
+      { ...pending, class_name: boxName.trim() },
+    ];
+    onSave(next);
+    setPending(null);
+    onBoxName("");
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        ref={wrapRef}
+        className="relative flex flex-1 cursor-crosshair items-center justify-center bg-[#0a0a0a] p-4"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+      >
+        <img
+          src={image.url}
+          alt=""
+          className="max-h-[min(48vh,480px)] max-w-full object-contain pointer-events-none select-none"
+          onLoad={(e) => {
+            const t = e.currentTarget;
+            setNatural({ w: t.naturalWidth, h: t.naturalHeight });
+          }}
+          draggable={false}
+        />
+        <svg className="pointer-events-none absolute inset-4 h-[calc(100%-2rem)] w-[calc(100%-2rem)]">
+          {labels.map((b, i) => (
+            <g key={i}>
+              <rect
+                x={`${b.x * 100}%`}
+                y={`${b.y * 100}%`}
+                width={`${b.w * 100}%`}
+                height={`${b.h * 100}%`}
+                fill="none"
+                stroke="#3DDC97"
+                strokeWidth="2"
+              />
+              <text
+                x={`${b.x * 100}%`}
+                y={`${b.y * 100}%`}
+                fill="#3DDC97"
+                fontSize="11"
+                dy="-4"
+              >
+                {b.class_name}
+              </text>
+            </g>
+          ))}
+          {drag ? (
+            <rect
+              x={`${Math.min(drag.x0, drag.x1) * 100}%`}
+              y={`${Math.min(drag.y0, drag.y1) * 100}%`}
+              width={`${Math.abs(drag.x1 - drag.x0) * 100}%`}
+              height={`${Math.abs(drag.y1 - drag.y0) * 100}%`}
+              fill="rgba(61,220,151,0.15)"
+              stroke="#3DDC97"
+              strokeDasharray="4"
+            />
+          ) : null}
+        </svg>
+      </div>
+      {pending ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-[#1a1a1a] p-3">
+          <span className="text-xs text-muted">Tên món</span>
+          <Input
+            value={boxName}
+            onChange={onBoxName}
+            placeholder="vd: xe máy"
+            className="max-w-[200px]"
+          />
+          <Button variant="primary" onClick={commitBox}>
+            Lưu box
+          </Button>
+        </div>
+      ) : null}
+      <ul className="mt-3 space-y-1 text-sm">
+        {labels.map((b, i) => (
+          <li key={i} className="flex items-center justify-between gap-2">
+            <span>
+              {b.class_name} ({(b.w * 100).toFixed(0)}×{(b.h * 100).toFixed(0)}%)
+            </span>
+            <button type="button" onClick={() => onDeleteBox(i)} className="text-muted hover:text-red-400">
+              <Trash2 className={ICON.sm} strokeWidth={ICON.stroke} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {chips.map((c) => (
+          <button key={c} type="button" onClick={() => onBoxName(c)}>
+            <UiTag>{c}</UiTag>
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 flex gap-2">
+        <Button
+          variant="primary"
+          disabled={labels.length === 0}
+          onClick={onNext}
+        >
+          Ảnh tiếp
+          <ArrowRight className={ICON.sm} strokeWidth={ICON.stroke} />
+        </Button>
+        <Button variant="ghost" onClick={onDeleteImage}>
+          Xóa ảnh
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function LoadingEmpty() {
+  return (
+    <div className="py-12 text-center text-muted">Đang tải dataset…</div>
+  );
+}

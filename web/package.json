@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "screenshots": "node scripts/capture-screenshots.mjs",
-    "screenshots:partial": "node scripts/capture-screenshots-partial.mjs"
+    "screenshots:partial": "node scripts/capture-screenshots-partial.mjs",
+    "screenshots:dataset": "node scripts/capture-dataset-package.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

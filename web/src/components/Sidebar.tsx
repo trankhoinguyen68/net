@@ -1,8 +1,10 @@
 import {
   BookOpen,
+  Database,
   FlaskConical,
   FolderKanban,
   LayoutGrid,
+  Package,
   Settings2,
   Sparkles,
   Terminal,
@@ -29,8 +31,10 @@ const nav: {
   { to: "/", id: "try", label: "Thử", icon: Sparkles, end: true },
   { to: "/shop", id: "shop", label: "Shop", icon: LayoutGrid },
   { to: "/train", id: "train", label: "Train", icon: FlaskConical },
+  { to: "/dataset", id: "dataset", label: "Dữ liệu", icon: Database },
   { to: "/api", id: "api", label: "API", icon: Terminal },
   { to: "/library", id: "library", label: "Thư viện", icon: BookOpen },
+  { to: "/package", id: "package", label: "Đóng gói", icon: Package },
   { to: "/projects", id: "projects", label: "Dự án", icon: FolderKanban },
 ];
 
