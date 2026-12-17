@@ -43,18 +43,54 @@ class ApiTests(unittest.TestCase):
             self.assertIsNone(body["vram_gb"])
 
     def test_catalog_ids(self) -> None:
+        from net.catalog import CATALOG
+
         body = self.client.get("/api/catalog").json()
         ids = [item["id"] for item in body["models"]]
-        self.assertEqual(ids, ["yolov8n", "mobilenet_v3_small"])
-        detect = body["models"][0]
-        classify = body["models"][1]
+        self.assertEqual(ids, [item["id"] for item in CATALOG])
+        self.assertEqual(len(ids), len(set(ids)))
+        by_id = {item["id"]: item for item in body["models"]}
+        detect = by_id["yolov8n"]
+        classify = by_id["mobilenet_v3_small"]
         self.assertEqual(detect["name"], "YOLOv8n")
         self.assertEqual(detect["task"], "detect")
+        self.assertEqual(detect["family"], "yolov8")
+        self.assertEqual(detect["size"], "n")
         self.assertIsInstance(detect["params"], str)
+        self.assertFalse(detect["installed"])
         self.assertEqual(classify["name"], "MobileNetV3-Small")
         self.assertEqual(classify["task"], "classify")
-        self.assertFalse(detect["installed"])
-        self.assertFalse(classify["installed"])
+        self.assertIsNone(classify["size"])
+        self.assertEqual(classify["family"], "mobilenet")
+        self.assertEqual(by_id["yolov9t"]["size"], "n")
+        self.assertEqual(by_id["yolov9c"]["size"], "l")
+        self.assertEqual(by_id["yolov9e"]["size"], "x")
+        self.assertEqual(by_id["yolov10b"]["size"], "m")
+        self.assertEqual(by_id["yolov8n-cls"]["task"], "classify")
+        self.assertEqual(by_id["yolov8n-cls"]["size"], "n")
+        self.assertEqual(by_id["yolov8n-cls"]["family"], "yolov8")
+        self.assertIsNone(by_id["swin_t"]["size"])
+        self.assertEqual(by_id["swin_t"]["family"], "swin")
+        self.assertEqual(by_id["ssdlite320_mobilenet_v3_large"]["task"], "detect")
+        self.assertIsNone(by_id["ssdlite320_mobilenet_v3_large"]["size"])
+        self.assertEqual(by_id["rtdetr-x"]["family"], "rtdetr")
+        self.assertIn("yolo26n", by_id)
+        self.assertIn("yolo12x", by_id)
+        self.assertFalse(any(marker in model_id for model_id in ids for marker in ("-seg", "-pose", "-obb")))
+
+    def test_infer_missing_weight(self) -> None:
+        missing = self.client.post(
+            "/api/infer",
+            files={"file": ("a.png", _png(), "image/png")},
+            data={"model_id": "yolov8x"},
+        )
+        self.assertEqual(missing.status_code, 409)
+        unknown = self.client.post(
+            "/api/infer",
+            files={"file": ("a.png", _png(), "image/png")},
+            data={"model_id": "not-a-model"},
+        )
+        self.assertEqual(unknown.status_code, 404)
 
     def test_projects(self) -> None:
         created = self.client.post("/api/projects", json={"name": "Thu nghiem"}).json()
@@ -175,12 +211,19 @@ class ApiTests(unittest.TestCase):
                 "/api/runs",
                 json={"model_id": "mobilenet_v3_small", "dataset_id": "sample-classify", "preset": "fast"},
             ).status_code,
-            404,
+            409,
         )
         self.assertEqual(
             self.client.post(
                 "/api/packages",
                 json={"model_id": "yolov8n", "format": "net", "imgsz": 128, "include_labels": True},
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/runs",
+                json={"model_id": "not-a-model", "dataset_id": "sample-classify", "preset": "fast"},
             ).status_code,
             404,
         )

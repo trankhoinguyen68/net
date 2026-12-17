@@ -12,11 +12,11 @@ import zipfile
 from pathlib import Path
 
 from net import db
-from net.catalog import require_model
+from net.catalog import require_model, runner_of
 from net.device import device_info, torch_device, yolo_device
 from net.paths import data_dir
 from net.util import NotFound, new_id, now_iso
-from net.weights import file_size_mb, load_mobilenet
+from net.weights import file_size_mb, load_classifier
 
 logger = logging.getLogger("net.packages")
 
@@ -200,8 +200,10 @@ def _export_pt(model: dict, folder: Path, filename: str) -> Path:
 
 
 def _export_onnx(model: dict, folder: Path, filename: str, imgsz: int) -> Path:
-    if model["task"] == "detect" or model["arch"] == "yolov8n":
+    if runner_of(model) == "ultralytics":
         return _export_yolo_onnx(model, folder, filename, imgsz)
+    if model["task"] == "detect":
+        raise RuntimeError("ONNX cho mô hình phát hiện torchvision chưa được hỗ trợ")
     return _export_mobilenet_onnx(model, folder, filename, imgsz)
 
 
@@ -234,7 +236,7 @@ def _export_mobilenet_onnx(model: dict, folder: Path, filename: str, imgsz: int)
     import torch
 
     info = device_info()
-    net, _classes, _trained = load_mobilenet(Path(model["path"]), torch_device(info["device"]))
+    net, _classes, _trained = load_classifier(Path(model["path"]), torch_device(info["device"]))
     net.eval()
     dest = folder / filename
     dummy = torch.zeros(1, 3, imgsz, imgsz, device=torch_device(info["device"]))

@@ -27,3 +27,7 @@ class NotFound(LookupError):
 
 class ReadOnlyDataset(Exception):
     """Built-in sample datasets cannot be edited."""
+
+
+class NotInstalled(Exception):
+    """The model id is known, but its weight file is not on disk."""

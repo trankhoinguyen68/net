@@ -15,13 +15,13 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
 from net import db
-from net.catalog import require_model
+from net.catalog import require_model, runner_of
 from net.datasets import classification_samples, materialize_detect, require_dataset
 from net.device import dataloader_workers, torch_device, use_amp
 from net.paths import data_dir
 from net.runs import add_metric, append_log, get_run, set_status
 from net.util import now_iso
-from net.weights import adapt_classifier, file_size_mb, load_mobilenet, save_mobilenet
+from net.weights import adapt_classifier, file_size_mb, load_classifier, save_classifier
 
 logger = logging.getLogger("net.train")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -149,14 +149,16 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
     samples, classes = classification_samples(dataset["id"])
     if not samples or not classes:
         raise ValueError("Dataset phân loại chưa có ảnh đã gắn lớp")
+    if runner_of(model_row) == "ultralytics":
+        raise ValueError("Huấn luyện phân loại hiện hỗ trợ weight torchvision")
     append_log(
         run["id"],
-        f"Fine-tune MobileNetV3-Small, {len(samples)} ảnh, lớp: {', '.join(classes)}",
+        f"Fine-tune {model_row['name']}, {len(samples)} ảnh, lớp: {', '.join(classes)}",
     )
     effective_batch = min(run["batch"], len(samples))
     if effective_batch != run["batch"]:
         append_log(run["id"], f"Batch thực tế {effective_batch} vì dataset nhỏ hơn preset {run['batch']}")
-    net, previous, _imgsz = load_mobilenet(Path(model_row["path"]), "cpu")
+    net, previous, _imgsz = load_classifier(Path(model_row["path"]), "cpu")
     net = adapt_classifier(net, classes, previous)
     net.to(torch_device(device))
     transform = transforms.Compose(
@@ -201,7 +203,7 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
             add_metric(run["id"], step, value)
             append_log(run["id"], f"epoch {epoch + 1} step {step} loss {value:.4f}")
     dest = data_dir() / "library" / f"trained-{run['id']}" / "model.pt"
-    save_mobilenet(dest, net.cpu(), classes, run["imgsz"])
+    save_classifier(dest, net.cpu(), str(model_row.get("arch") or "mobilenet_v3_small"), classes, run["imgsz"])
     del net, optimizer, loader
     gc.collect()
     if device == "cuda":

@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from net import db
 from net.catalog import catalog_payload, download, library_payload
+from net.util import NotFound, NotInstalled, ReadOnlyDataset
 from net.datasets import (
     add_images,
     create_empty_dataset,
@@ -43,7 +44,6 @@ from net.runs import create_run, get_run, list_runs, load_runs, public_run
 from net.runs import recover_interrupted as recover_runs
 from net.settings import read_token, settings_payload
 from net.training import get_trainer
-from net.util import NotFound, ReadOnlyDataset
 from net import __version__
 
 
@@ -110,6 +110,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ReadOnlyDataset)
     async def _readonly(_request: Request, exc: ReadOnlyDataset):
+        return UTF8JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.exception_handler(NotInstalled)
+    async def _not_installed(_request: Request, exc: NotInstalled):
         return UTF8JSONResponse({"detail": str(exc)}, status_code=409)
 
     @app.exception_handler(ValueError)
@@ -282,8 +286,14 @@ def create_app() -> FastAPI:
         )
 
     @app.post("/api/infer")
-    async def infer(file: UploadFile = File(...), model_id: str = Form(...)):
-        return await _infer_upload(file, model_id)
+    async def infer(
+        file: UploadFile = File(...),
+        model_id: str = Form(...),
+        conf: float | None = Form(default=None),
+        iou: float | None = Form(default=None),
+        max_det: int | None = Form(default=None),
+    ):
+        return await _infer_upload(file, model_id, conf=conf, iou=iou, max_det=max_det)
 
     @app.get("/api/settings")
     def settings():
@@ -321,8 +331,11 @@ def create_app() -> FastAPI:
         _auth: Annotated[None, Depends(_bearer)],
         file: UploadFile = File(...),
         model_id: str = Form(...),
+        conf: float | None = Form(default=None),
+        iou: float | None = Form(default=None),
+        max_det: int | None = Form(default=None),
     ):
-        return await _infer_upload(file, model_id)
+        return await _infer_upload(file, model_id, conf=conf, iou=iou, max_det=max_det)
 
     @app.get("/v1/models/{model_id}/download")
     def v1_weight(_auth: Annotated[None, Depends(_bearer)], model_id: str):
@@ -349,7 +362,14 @@ def _bearer(authorization: Annotated[str | None, Header()] = None) -> None:
         raise HTTPException(status_code=401, detail="Sai token", headers={"WWW-Authenticate": "Bearer"})
 
 
-async def _infer_upload(file: UploadFile, model_id: str) -> dict:
+async def _infer_upload(
+    file: UploadFile,
+    model_id: str,
+    *,
+    conf: float | None = None,
+    iou: float | None = None,
+    max_det: int | None = None,
+) -> dict:
     data = await file.read()
     if len(data) > 25 * 1024 * 1024:
         raise ValueError("Ảnh quá lớn")
@@ -358,7 +378,28 @@ async def _infer_upload(file: UploadFile, model_id: str) -> dict:
         image.load()
     except Exception as exc:
         raise ValueError("File không phải ảnh") from exc
-    return infer_image(model_id, image)
+    conf_value = _bounded("conf", conf, 0.25, 0.0, 1.0)
+    iou_value = _bounded("iou", iou, 0.7, 0.0, 1.0)
+    if max_det is None:
+        max_det_value = 300
+    elif max_det < 1:
+        raise ValueError("max_det phải lớn hơn 0")
+    else:
+        max_det_value = max_det
+    try:
+        return infer_image(model_id, image, conf=conf_value, iou=iou_value, max_det=max_det_value)
+    except (NotFound, NotInstalled, ValueError):
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
+
+
+def _bounded(name: str, value: float | None, default: float, low: float, high: float) -> float:
+    if value is None:
+        return default
+    if value < low or value > high:
+        raise ValueError(f"{name} phải từ {low} đến {high}")
+    return float(value)
 
 
 def _package_response(package_id: str) -> FileResponse:
