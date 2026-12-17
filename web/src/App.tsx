@@ -8,6 +8,8 @@ import { PackagePage } from "./pages/PackagePage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ShopPage } from "./pages/ShopPage";
 import { TrainPage } from "./pages/TrainPage";
+import { BatchPage } from "./pages/BatchPage";
+import { ComparePage } from "./pages/ComparePage";
 import { TryPage } from "./pages/TryPage";
 
 export function App() {
@@ -17,6 +19,8 @@ export function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<TryPage />} />
+          <Route path="so-sanh" element={<ComparePage />} />
+          <Route path="hang-loat" element={<BatchPage />} />
           <Route path="shop" element={<ShopPage />} />
           <Route path="train" element={<TrainPage />} />
           <Route path="dataset" element={<DatasetPage />} />

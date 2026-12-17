@@ -11,6 +11,8 @@ import { Button, Select, Toggle } from "./ui";
 
 const navLabels: { id: NavId; label: string }[] = [
   { id: "try", label: "Thử" },
+  { id: "compare", label: "So sánh" },
+  { id: "batch", label: "Hàng loạt" },
   { id: "shop", label: "Shop" },
   { id: "train", label: "Train" },
   { id: "dataset", label: "Dữ liệu" },

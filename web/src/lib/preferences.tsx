@@ -10,6 +10,8 @@ import type { RunPreset } from "../api/types";
 
 export type NavId =
   | "try"
+  | "compare"
+  | "batch"
   | "shop"
   | "train"
   | "dataset"
@@ -43,6 +45,8 @@ const STORAGE_KEY = "net.preferences.v1";
 const defaultPrefs: Preferences = {
   navVisible: {
     try: true,
+    compare: true,
+    batch: true,
     shop: true,
     train: true,
     dataset: true,
