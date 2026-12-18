@@ -207,7 +207,7 @@ export function TrainPage() {
             onClick={() => setTab(t.id)}
             className={`border-b-2 pb-2 text-sm transition-colors focus-visible:outline focus-visible:outline-accent/50 ${
               tab === t.id
-                ? "border-white text-white"
+                ? "border-accent text-white"
                 : "border-transparent text-muted hover:text-white"
             }`}
           >
@@ -293,9 +293,9 @@ export function TrainPage() {
                           key={p.value}
                           type="button"
                           onClick={() => setPreset(p.value)}
-                          className={`rounded-full px-4 py-2 text-sm transition-colors ${
+                          className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
                             preset === p.value
-                              ? "bg-[#333] text-white"
+                              ? "bg-accent text-ink"
                               : "text-muted hover:bg-card-hover"
                           }`}
                         >

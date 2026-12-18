@@ -189,7 +189,7 @@ export function ShopPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Tìm mô hình…"
-                className="w-full rounded-full border border-border bg-card py-2 pl-10 pr-4 text-sm outline-none focus:border-accent/40"
+                className="w-full rounded-md border border-border bg-page py-2 pl-10 pr-4 text-sm outline-none focus:border-accent/70"
               />
             </div>
             <FilterPills
@@ -219,10 +219,10 @@ export function ShopPage() {
                 key={f.id}
                 type="button"
                 onClick={() => setFamilyFilter(f.id)}
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+                className={`shrink-0 rounded-sm px-2 py-1 text-[11px] transition-colors ${
                   familyFilter === f.id
-                    ? "bg-accent text-[#06281a] font-medium"
-                    : "bg-white/5 text-muted hover:bg-white/8 hover:text-white"
+                    ? "bg-accent text-ink font-medium"
+                    : "bg-card text-muted hover:bg-card-hover hover:text-white"
                 }`}
               >
                 {f.label}
@@ -264,7 +264,7 @@ export function ShopPage() {
                             />
                           ) : null}
                         </div>
-                        <p className="mt-0.5 truncate text-[11px] text-muted">
+                        <p className="spec mt-0.5 truncate text-muted">
                           {m.params} · {m.size_mb} MB
                         </p>
                       </button>
@@ -284,7 +284,7 @@ export function ShopPage() {
                       <h2 className="text-xl font-semibold text-white">
                         {selected.name}
                       </h2>
-                      <p className="mt-1 truncate text-sm text-muted">
+                      <p className="spec mt-1 truncate text-muted">
                         {selected.id}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -360,13 +360,13 @@ function FilterPills<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="flex gap-0.5 rounded-full border border-border bg-[#1a1a1a] p-0.5">
+    <div className="flex gap-0.5 rounded-md border border-border bg-page p-0.5">
       {items.map((f) => (
         <button
           key={f.id}
           type="button"
           onClick={() => onChange(f.id)}
-          className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] transition-colors ${
+          className={`whitespace-nowrap rounded-sm px-2 py-1.5 text-[11px] transition-colors ${
             value === f.id
               ? "bg-accent/15 text-white"
               : "text-muted hover:text-white"

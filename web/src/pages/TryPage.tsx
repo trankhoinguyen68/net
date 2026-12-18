@@ -2,6 +2,7 @@ import { ImageIcon, Sliders, Upload, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Detection, InferResponse, LibraryModel } from "../api/types";
+import { Frame } from "../components/Logo";
 import { PreviewBadge } from "../components/PreviewBadge";
 import { ICON } from "../components/icons";
 import {
@@ -33,7 +34,7 @@ function DetectionOverlay({
   showLabels: boolean;
 }) {
   return (
-    <svg className="pointer-events-none absolute inset-0 h-full w-full">
+    <svg className="pointer-events-none absolute inset-0 h-full w-full text-accent">
       {detections.map((d, i) => {
         const x = d.x * 100;
         const y = d.y * 100;
@@ -47,14 +48,14 @@ function DetectionOverlay({
               width={`${w}%`}
               height={`${h}%`}
               fill="none"
-              stroke="#3DDC97"
-              strokeWidth="2"
+              stroke="currentColor"
+              strokeWidth="1.5"
             />
             {showLabels ? (
               <text
                 x={`${x}%`}
                 y={`${Math.max(y - 0.5, 2)}%`}
-                fill="#3DDC97"
+                fill="currentColor"
                 fontSize="11"
                 fontFamily="system-ui"
               >
@@ -194,6 +195,7 @@ export function TryPage() {
             </Card>
 
             <Card className="relative overflow-hidden p-0">
+              <Frame />
               <div onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
                 <input
                   ref={inputRef}

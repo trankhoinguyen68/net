@@ -125,7 +125,7 @@ function ModelSection({
                 <p className="truncate text-sm font-medium text-white">
                   {m.name}
                 </p>
-                <p className="mt-0.5 truncate text-[10px] text-muted">{m.id}</p>
+                <p className="spec mt-0.5 truncate text-muted">{m.id}</p>
               </div>
               {m.device_ready ? (
                 <Cpu

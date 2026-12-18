@@ -1,15 +1,22 @@
 @import "tailwindcss";
 
+/*
+  Nét: a viewfinder, not a chat shell.
+  Cool ink field, a chartreuse stroke, square-ish controls.
+  Specs use a mono face so sizes and ids read like a camera readout.
+*/
 @theme {
-  --color-page: #0e0e0e;
-  --color-sidebar: #141414;
-  --color-card: #1a1a1a;
-  --color-card-hover: #222222;
-  --color-border: #2c2c2c;
-  --color-muted: #a3a3a3;
-  --color-accent: #3ee0a0;
-  --color-accent-dim: #2ec48a;
-  --font-sans: "Geist", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --color-page: #0b0e14;
+  --color-sidebar: #10141c;
+  --color-card: #151a24;
+  --color-card-hover: #1c2330;
+  --color-border: #2a3344;
+  --color-muted: #8b97a8;
+  --color-accent: #e4f25a;
+  --color-accent-dim: #c6d63a;
+  --color-ink: #1a2208;
+  --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-spec: "IBM Plex Mono", ui-monospace, monospace;
 }
 
 * {
@@ -26,16 +33,15 @@ body,
 body {
   font-family: var(--font-sans);
   background:
-    radial-gradient(900px 420px at 12% -8%, rgba(62, 224, 160, 0.06), transparent 55%),
+    radial-gradient(720px 360px at 0% 0%, rgba(228, 242, 90, 0.05), transparent 60%),
     var(--color-page);
-  color: #f4f4f5;
+  color: #eef2f6;
   -webkit-font-smoothing: antialiased;
-  letter-spacing: -0.011em;
 }
 
 ::selection {
-  background: rgba(62, 224, 160, 0.28);
-  color: #fff;
+  background: rgba(228, 242, 90, 0.35);
+  color: #111;
 }
 
 ::-webkit-scrollbar {
@@ -44,8 +50,8 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #404040;
-  border-radius: 4px;
+  background: #334155;
+  border-radius: 2px;
 }
 
 input,
@@ -53,4 +59,10 @@ select,
 textarea,
 button {
   font-family: inherit;
+}
+
+.spec {
+  font-family: var(--font-spec);
+  font-size: 0.72rem;
+  letter-spacing: 0;
 }

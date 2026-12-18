@@ -24,7 +24,7 @@ import {
 import { previewCatalog, previewProjects } from "../lib/previewData";
 
 const COLORS = [
-  "#3DDC97",
+  "#e4f25a",
   "#6ea8fe",
   "#f59e0b",
   "#ef4444",
@@ -33,7 +33,7 @@ const COLORS = [
 ];
 
 const previewMeta: Record<string, ProjectMeta> = {
-  "preview-p1": { color: "#3DDC97", defaultModelId: "yolov8n" },
+  "preview-p1": { color: "#e4f25a", defaultModelId: "yolov8n" },
   "preview-p2": { color: "#6ea8fe", defaultModelId: "mobilenet_v3_small" },
 };
 
@@ -202,7 +202,7 @@ export function ProjectsPage() {
                       <span
                         className="mt-1.5 h-3 w-3 shrink-0 rounded-full"
                         style={{
-                          backgroundColor: m?.color ?? "#3DDC97",
+                          backgroundColor: m?.color ?? "#e4f25a",
                         }}
                       />
                       <div className="min-w-0 flex-1">

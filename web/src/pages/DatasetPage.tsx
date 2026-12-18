@@ -563,7 +563,7 @@ function DetectDesk({
           }}
           draggable={false}
         />
-        <svg className="pointer-events-none absolute inset-4 h-[calc(100%-2rem)] w-[calc(100%-2rem)]">
+        <svg className="pointer-events-none absolute inset-4 h-[calc(100%-2rem)] w-[calc(100%-2rem)] text-accent">
           {labels.map((b, i) => (
             <g key={i}>
               <rect
@@ -572,13 +572,13 @@ function DetectDesk({
                 width={`${b.w * 100}%`}
                 height={`${b.h * 100}%`}
                 fill="none"
-                stroke="#3DDC97"
-                strokeWidth="2"
+                stroke="currentColor"
+                strokeWidth="1.5"
               />
               <text
                 x={`${b.x * 100}%`}
                 y={`${b.y * 100}%`}
-                fill="#3DDC97"
+                fill="currentColor"
                 fontSize="11"
                 dy="-4"
               >
@@ -592,8 +592,8 @@ function DetectDesk({
               y={`${Math.min(drag.y0, drag.y1) * 100}%`}
               width={`${Math.abs(drag.x1 - drag.x0) * 100}%`}
               height={`${Math.abs(drag.y1 - drag.y0) * 100}%`}
-              fill="rgba(61,220,151,0.15)"
-              stroke="#3DDC97"
+              fill="rgba(228,242,90,0.16)"
+              stroke="currentColor"
               strokeDasharray="4"
             />
           ) : null}

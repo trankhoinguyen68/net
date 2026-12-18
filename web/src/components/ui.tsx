@@ -9,7 +9,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-white/6 bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${className}`}
+      className={`rounded-lg border border-border bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${className}`}
     >
       {children}
     </div>
@@ -42,9 +42,9 @@ type BtnVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const btnStyles: Record<BtnVariant, string> = {
   primary:
-    "bg-accent text-[#06281a] hover:bg-accent-dim font-semibold shadow-[0_8px_24px_rgba(62,224,160,0.18)] disabled:opacity-40",
+    "bg-accent text-ink hover:bg-accent-dim font-semibold disabled:opacity-40",
   secondary:
-    "bg-[#333] text-white hover:bg-[#3d3d3d] border border-border disabled:opacity-40",
+    "bg-card-hover text-white hover:bg-[#243044] border border-border disabled:opacity-40",
   ghost: "text-muted hover:text-white hover:bg-card-hover disabled:opacity-40",
   danger: "bg-red-900/40 text-red-300 hover:bg-red-900/60",
 };
@@ -58,7 +58,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm transition-colors ${btnStyles[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm transition-colors ${btnStyles[variant]} ${className}`}
       {...props}
     >
       {children}
@@ -75,7 +75,7 @@ export function Pill({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-[#1c1c1c] px-2.5 py-1 text-xs text-muted ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-xs text-muted ${className}`}
     >
       {children}
     </span>
@@ -85,10 +85,8 @@ export function Pill({
 export function Tag({ children, active }: { children: ReactNode; active?: boolean }) {
   return (
     <span
-      className={`rounded-full px-2.5 py-0.5 text-xs ${
-        active
-          ? "bg-accent/15 text-accent"
-          : "bg-[#333] text-muted"
+      className={`rounded-sm px-1.5 py-0.5 text-[11px] ${
+        active ? "bg-accent/15 text-accent" : "bg-card-hover text-muted"
       }`}
     >
       {children}
@@ -174,7 +172,7 @@ export function Select({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`w-full rounded-xl border border-border bg-[#1a1a1a] px-3 py-2.5 text-sm text-white outline-none focus:border-accent/50 ${className}`}
+      className={`w-full rounded-md border border-border bg-page px-3 py-2.5 text-sm text-white outline-none focus:border-accent/70 ${className}`}
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -204,7 +202,7 @@ export function Input({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className={`w-full rounded-xl border border-border bg-[#1a1a1a] px-3 py-2.5 text-sm text-white placeholder:text-[#666] outline-none focus:border-accent/50 ${className}`}
+      className={`w-full rounded-md border border-border bg-page px-3 py-2.5 text-sm text-white placeholder:text-[#667588] outline-none focus:border-accent/70 ${className}`}
     />
   );
 }
@@ -285,15 +283,15 @@ export function Segmented({
   options: { value: string; label: string }[];
 }) {
   return (
-    <div className="inline-flex rounded-full border border-border bg-[#1a1a1a] p-1">
+    <div className="inline-flex rounded-md border border-border bg-page p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
+          className={`rounded-sm px-3 py-1.5 text-xs transition-colors ${
             value === o.value
-              ? "bg-[#333] text-white"
+              ? "bg-accent text-ink"
               : "text-muted hover:text-white"
           }`}
         >
@@ -321,7 +319,7 @@ export function Textarea({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       rows={rows}
-      className="w-full resize-none rounded-xl border border-border bg-[#1a1a1a] px-3 py-2.5 text-sm text-white placeholder:text-[#666] outline-none focus:border-accent/50"
+      className="w-full resize-none rounded-md border border-border bg-page px-3 py-2.5 text-sm text-white placeholder:text-[#667588] outline-none focus:border-accent/70"
     />
   );
 }

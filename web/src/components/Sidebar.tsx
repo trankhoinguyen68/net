@@ -71,7 +71,7 @@ export function Sidebar({
       <div
         className={`flex items-center gap-2.5 px-4 ${compact ? "pt-4 pb-3" : "pt-5 pb-5"}`}
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/12">
+        <span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-ink">
           <LogoMark className="h-[18px] w-[18px]" />
         </span>
         <span className="flex min-w-0 items-baseline gap-1.5">
@@ -80,7 +80,7 @@ export function Sidebar({
           </span>
           <span className="text-[13px] font-medium text-[#bdbdbd]">Studio</span>
         </span>
-        <span className="shrink-0 rounded-full bg-white/6 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-muted">
+        <span className="spec shrink-0 rounded-sm bg-white/6 px-1.5 py-0.5 text-[9px] font-medium tracking-wider text-muted">
           BETA
         </span>
       </div>
@@ -110,7 +110,7 @@ export function Sidebar({
                     className="h-2 w-2 shrink-0 rounded-full"
                     style={{
                       backgroundColor:
-                        meta[p.id]?.color ?? "#3DDC97",
+                        meta[p.id]?.color ?? "#e4f25a",
                     }}
                   />
                   <span className="truncate">{p.name}</span>
