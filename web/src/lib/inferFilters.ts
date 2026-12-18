@@ -20,6 +20,16 @@ function boxIou(a: Detection, b: Detection): number {
   return union > 0 ? inter / union : 0;
 }
 
+export function labelMatches(label: string, filter: string): boolean {
+  const parts = filter
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (!parts.length) return true;
+  const name = label.toLowerCase();
+  return parts.some((part) => name.includes(part));
+}
+
 export function filterDetections(
   detections: Detection[],
   opts: {
@@ -29,16 +39,18 @@ export function filterDetections(
     classFilter: string;
   },
 ): Detection[] {
-  const cf = opts.classFilter.trim().toLowerCase();
-  let list = detections.filter((d) => d.conf >= opts.confidence);
-  if (cf) {
-    list = list.filter((d) => d.label.toLowerCase().includes(cf));
-  }
+  let list = detections.filter(
+    (d) => d.conf >= opts.confidence && labelMatches(d.label, opts.classFilter),
+  );
   list.sort((a, b) => b.conf - a.conf);
   const kept: Detection[] = [];
   for (const d of list) {
     if (kept.length >= opts.maxBoxes) break;
-    const overlaps = kept.some((k) => boxIou(k, d) >= opts.iou);
+    const overlaps = kept.some(
+      (k) =>
+        k.label.toLowerCase() === d.label.toLowerCase() &&
+        boxIou(k, d) > opts.iou,
+    );
     if (!overlaps) kept.push(d);
   }
   return kept;

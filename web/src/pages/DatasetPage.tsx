@@ -345,8 +345,6 @@ export function DatasetPage() {
               onBoxName={setBoxName}
               onSave={async (labels) => {
                 await persistImage({ ...current, labels });
-                refreshFromPreview();
-                setDetail(isPreview ? getPreviewDataset() : detail);
               }}
               onNext={goNextImage}
               onDeleteBox={(idx) => {
@@ -476,7 +474,7 @@ function DetectDesk({
   onDeleteBox: (idx: number) => void;
   onDeleteImage: () => void;
 }) {
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{
     x0: number;
     y0: number;
@@ -484,34 +482,26 @@ function DetectDesk({
     y1: number;
   } | null>(null);
   const [pending, setPending] = useState<DetectLabel | null>(null);
-  const [natural, setNatural] = useState({ w: 1, h: 1 });
 
   const labels = image.labels as DetectLabel[];
 
-  const toNorm = useCallback(
-    (clientX: number, clientY: number) => {
-      const wrap = wrapRef.current;
-      if (!wrap) return null;
-      const rect = wrap.getBoundingClientRect();
-      const scale = Math.min(
-        rect.width / natural.w,
-        rect.height / natural.h,
-      );
-      const dw = natural.w * scale;
-      const dh = natural.h * scale;
-      const ox = (rect.width - dw) / 2;
-      const oy = (rect.height - dh) / 2;
-      const lx = clientX - rect.left - ox;
-      const ly = clientY - rect.top - oy;
-      if (lx < 0 || ly < 0 || lx > dw || ly > dh) return null;
-      return { x: lx / dw, y: ly / dh };
-    },
-    [natural],
-  );
+  const toNorm = useCallback((clientX: number, clientY: number) => {
+    const frame = frameRef.current;
+    if (!frame) return null;
+    const rect = frame.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = (clientX - rect.left) / rect.width;
+    const y = (clientY - rect.top) / rect.height;
+    return {
+      x: Math.min(1, Math.max(0, x)),
+      y: Math.min(1, Math.max(0, y)),
+    };
+  }, []);
 
-  const onPointerDown = (e: ReactPointerEvent) => {
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const p = toNorm(e.clientX, e.clientY);
     if (!p) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
   };
 
@@ -546,24 +536,21 @@ function DetectDesk({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        ref={wrapRef}
-        className="relative flex flex-1 cursor-crosshair items-center justify-center bg-[#0a0a0a] p-4"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-      >
+      <div className="flex flex-1 items-center justify-center bg-[#0a0a0a] p-4">
+        <div
+          ref={frameRef}
+          className="relative max-h-[min(48vh,480px)] max-w-full cursor-crosshair touch-none"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+        >
         <img
           src={image.url}
           alt=""
-          className="max-h-[min(48vh,480px)] max-w-full object-contain pointer-events-none select-none"
-          onLoad={(e) => {
-            const t = e.currentTarget;
-            setNatural({ w: t.naturalWidth, h: t.naturalHeight });
-          }}
+          className="block max-h-[min(48vh,480px)] max-w-full select-none pointer-events-none"
           draggable={false}
         />
-        <svg className="pointer-events-none absolute inset-4 h-[calc(100%-2rem)] w-[calc(100%-2rem)] text-accent">
+        <svg className="pointer-events-none absolute inset-0 h-full w-full text-accent">
           {labels.map((b, i) => (
             <g key={i}>
               <rect
@@ -598,6 +585,7 @@ function DetectDesk({
             />
           ) : null}
         </svg>
+        </div>
       </div>
       {pending ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-[#1a1a1a] p-3">

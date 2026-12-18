@@ -113,7 +113,18 @@ export function TrainPage() {
     : (runsQ.data?.runs ?? []);
 
   const pickModel = modelId || libraryModels[0]?.id || "";
-  const pickDataset = datasetId || datasets[0]?.id || "";
+  const selectedModel = libraryModels.find((m) => m.id === pickModel);
+  const datasetChoices = useMemo(
+    () =>
+      selectedModel
+        ? datasets.filter((d) => d.task === selectedModel.task)
+        : datasets,
+    [datasets, selectedModel],
+  );
+  const pickDataset =
+    datasetChoices.find((d) => d.id === datasetId)?.id ||
+    datasetChoices[0]?.id ||
+    "";
 
   const preview = useMemo(() => {
     const model = libraryModels.find((m) => m.id === pickModel);
@@ -253,7 +264,7 @@ export function TrainPage() {
                 <Card>
                   <CardHeader
                     title="Dataset"
-                    subtitle="Gồm sample-classify và sample-detect"
+                    subtitle="Chỉ dataset cùng nhiệm vụ với mô hình"
                     action={
                       <Database className={ICON.sm} strokeWidth={ICON.stroke} />
                     }
@@ -262,11 +273,17 @@ export function TrainPage() {
                     <Select
                       value={pickDataset}
                       onChange={setDatasetId}
-                      options={datasets.map((d) => ({
+                      options={datasetChoices.map((d) => ({
                         value: d.id,
                         label: `${d.name}${d.sample ? " (mẫu)" : ""} · ${d.images} ảnh · ${d.classes} lớp`,
                       }))}
                     />
+                    {datasetChoices.length === 0 ? (
+                      <p className="mt-2 text-xs text-muted">
+                        Chưa có dataset{" "}
+                        {selectedModel?.task === "detect" ? "phát hiện" : "phân loại"}.
+                      </p>
+                    ) : null}
                   </div>
                 </Card>
 

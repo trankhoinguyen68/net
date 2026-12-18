@@ -22,7 +22,7 @@ import {
 import { useAsync } from "../hooks/useAsync";
 import { useDensity } from "../hooks/useDensity";
 import { useEngineMode } from "../hooks/useEngineMode";
-import { filterDetections } from "../lib/inferFilters";
+import { filterDetections, labelMatches } from "../lib/inferFilters";
 import { usePrefs } from "../lib/preferences";
 import { previewInferDetect, previewLibrary } from "../lib/previewData";
 
@@ -130,7 +130,10 @@ export function TryPage() {
     setFile(f);
     setResult(null);
     setInferError(null);
-    setPreview(URL.createObjectURL(f));
+    setPreview((prev) => {
+      if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(f);
+    });
   }, []);
 
   const runInfer = async () => {
@@ -255,7 +258,10 @@ export function TryPage() {
                 <Button
                   variant="ghost"
                   onClick={() => {
-                    setPreview(null);
+                    setPreview((prev) => {
+                      if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+                      return null;
+                    });
                     setFile(null);
                     setResult(null);
                   }}
@@ -283,13 +289,10 @@ export function TryPage() {
                 {result.task === "classify" ? (
                   <ul className="space-y-2">
                     {result.classes
-                      .filter((c) => c.conf >= tryP.confidence)
-                      .filter((c) =>
-                        tryP.classFilter
-                          ? c.label
-                              .toLowerCase()
-                              .includes(tryP.classFilter.toLowerCase())
-                          : true,
+                      .filter(
+                        (c) =>
+                          c.conf >= tryP.confidence &&
+                          labelMatches(c.label, tryP.classFilter),
                       )
                       .slice(0, tryP.maxBoxes)
                       .map((c) => (
