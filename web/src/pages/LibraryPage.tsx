@@ -116,7 +116,10 @@ function ModelSection({
       </h2>
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {items.map((m) => (
-          <Card key={m.id} className="flex flex-col p-3">
+          <Card
+            key={m.id}
+            className="flex flex-col p-3.5 transition-colors hover:border-accent/30 hover:bg-card-hover"
+          >
             <div className="flex items-start justify-between gap-1">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-white">

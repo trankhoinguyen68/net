@@ -27,7 +27,7 @@ export function Layout() {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <StatusBar />
-        <main className="mx-auto w-full max-w-[1440px] flex-1 overflow-y-auto px-6 pb-8">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 overflow-y-auto px-7 pb-10 pt-1">
           <Outlet />
         </main>
       </div>

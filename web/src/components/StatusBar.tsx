@@ -17,7 +17,7 @@ export function StatusBar() {
 
   if (engineDown || !health) {
     return (
-      <div className="flex flex-wrap items-center justify-end gap-2 px-6 py-3">
+      <div className="flex h-12 flex-wrap items-center justify-end gap-2 border-b border-white/6 px-7">
         <Pill className="text-[#a0a0a0]">
           <span className="h-1.5 w-1.5 rounded-full bg-[#666]" />
           Engine chưa chạy
@@ -30,7 +30,7 @@ export function StatusBar() {
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2 px-6 py-3">
+    <div className="flex h-12 flex-wrap items-center justify-end gap-2 border-b border-white/6 px-7">
       <Pill>
         <span className="h-1.5 w-1.5 rounded-full bg-accent" />
         <span className="max-w-[200px] truncate">{health.device_name}</span>

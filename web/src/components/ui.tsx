@@ -9,7 +9,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-border bg-card ${className}`}
+      className={`rounded-2xl border border-white/6 bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${className}`}
     >
       {children}
     </div>
@@ -42,7 +42,7 @@ type BtnVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const btnStyles: Record<BtnVariant, string> = {
   primary:
-    "bg-accent text-[#0d0d0d] hover:bg-accent-dim font-medium disabled:opacity-40",
+    "bg-accent text-[#06281a] hover:bg-accent-dim font-semibold shadow-[0_8px_24px_rgba(62,224,160,0.18)] disabled:opacity-40",
   secondary:
     "bg-[#333] text-white hover:bg-[#3d3d3d] border border-border disabled:opacity-40",
   ghost: "text-muted hover:text-white hover:bg-card-hover disabled:opacity-40",
@@ -106,17 +106,16 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-6">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted">
-        Nét
-      </p>
-      <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-white">
+          <h1 className="text-[1.65rem] font-semibold tracking-tight text-white">
             {title}
           </h1>
           {subtitle ? (
-            <p className="mt-1 text-sm text-muted">{subtitle}</p>
+            <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted">
+              {subtitle}
+            </p>
           ) : null}
         </div>
         {action}

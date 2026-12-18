@@ -43,8 +43,8 @@ function linkClass({ isActive }: { isActive: boolean }, compact: boolean) {
     compact ? "py-1.5" : "py-2"
   } text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent/50 ${
     isActive
-      ? "bg-[#2a2a2a] text-white"
-      : "text-muted hover:bg-[#1f1f1f] hover:text-white"
+      ? "bg-accent/12 text-white shadow-[inset_2px_0_0_var(--color-accent)]"
+      : "text-muted hover:bg-white/4 hover:text-white"
   }`;
 }
 
@@ -67,20 +67,20 @@ export function Sidebar({
   const visibleNav = nav.filter((n) => prefs.navVisible[n.id]);
 
   return (
-    <aside className="flex h-full w-[240px] shrink-0 flex-col border-r border-border bg-page">
+    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-white/6 bg-sidebar">
       <div
-        className={`flex items-center gap-2 px-4 ${compact ? "pt-4 pb-3" : "pt-5 pb-4"}`}
+        className={`flex items-center gap-2.5 px-4 ${compact ? "pt-4 pb-3" : "pt-5 pb-5"}`}
       >
-        <LogoMark />
+        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/12">
+          <LogoMark className="h-[18px] w-[18px]" />
+        </span>
         <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="text-lg font-semibold tracking-tight text-white">
+          <span className="text-[17px] font-semibold tracking-tight text-white">
             Nét
           </span>
-          <span className="text-sm font-medium tracking-tight text-[#a8a8a8]">
-            Studio
-          </span>
+          <span className="text-[13px] font-medium text-[#bdbdbd]">Studio</span>
         </span>
-        <span className="shrink-0 rounded border border-border px-1 py-0.5 text-[10px] font-medium text-muted">
+        <span className="shrink-0 rounded-full bg-white/6 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-muted">
           BETA
         </span>
       </div>

@@ -221,8 +221,8 @@ export function ShopPage() {
                 onClick={() => setFamilyFilter(f.id)}
                 className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] transition-colors ${
                   familyFilter === f.id
-                    ? "bg-accent/15 text-accent"
-                    : "bg-[#252525] text-muted hover:text-white"
+                    ? "bg-accent text-[#06281a] font-medium"
+                    : "bg-white/5 text-muted hover:bg-white/8 hover:text-white"
                 }`}
               >
                 {f.label}
@@ -246,8 +246,10 @@ export function ShopPage() {
                         key={m.id}
                         type="button"
                         onClick={() => setSelectedId(m.id)}
-                        className={`w-full border-b border-border/40 px-4 py-2.5 text-left transition-colors hover:bg-card-hover ${
-                          selected?.id === m.id ? "bg-card-hover" : ""
+                        className={`w-full border-b border-white/4 px-4 py-2.5 text-left transition-colors hover:bg-white/4 ${
+                          selected?.id === m.id
+                            ? "bg-accent/8 shadow-[inset_2px_0_0_var(--color-accent)]"
+                            : ""
                         }`}
                       >
                         <div className="flex items-center gap-2">
@@ -366,7 +368,7 @@ function FilterPills<T extends string>({
           onClick={() => onChange(f.id)}
           className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] transition-colors ${
             value === f.id
-              ? "bg-[#333] text-white"
+              ? "bg-accent/15 text-white"
               : "text-muted hover:text-white"
           }`}
         >
