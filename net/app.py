@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import math
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -412,8 +413,8 @@ async def _infer_upload(
     iou_value = _bounded("iou", iou, 0.7, 0.0, 1.0)
     if max_det is None:
         max_det_value = 300
-    elif max_det < 1:
-        raise ValueError("max_det phải lớn hơn 0")
+    elif max_det < 1 or max_det > 1000:
+        raise ValueError("max_det phải từ 1 đến 1000")
     else:
         max_det_value = max_det
     try:
@@ -427,7 +428,7 @@ async def _infer_upload(
 def _bounded(name: str, value: float | None, default: float, low: float, high: float) -> float:
     if value is None:
         return default
-    if value < low or value > high:
+    if not math.isfinite(value) or value < low or value > high:
         raise ValueError(f"{name} phải từ {low} đến {high}")
     return float(value)
 
@@ -460,11 +461,23 @@ def _mount_ui(app: FastAPI) -> None:
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa(full_path: str):
-        if full_path == "api" or full_path == "v1" or full_path.startswith("api/") or full_path.startswith("v1/"):
+        found = _ui_file(dist, full_path)
+        if found is None:
             raise HTTPException(status_code=404)
-        candidate = (dist / full_path).resolve()
-        if not str(candidate).startswith(str(dist.resolve())):
-            raise HTTPException(status_code=404)
-        if candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(index)
+        return FileResponse(found)
+
+
+def _ui_file(dist: Path, full_path: str) -> Path | None:
+    root = dist.resolve()
+    index = root / "index.html"
+    if not index.is_file():
+        return None
+    relative = full_path.replace("\\", "/").lstrip("/")
+    if relative in {"api", "v1"} or relative.startswith("api/") or relative.startswith("v1/"):
+        return None
+    candidate = (root / relative).resolve()
+    if candidate != root and root not in candidate.parents:
+        return None
+    if candidate.is_file():
+        return candidate
+    return index

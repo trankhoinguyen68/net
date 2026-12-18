@@ -665,6 +665,96 @@ class ApiTests(unittest.TestCase):
         finally:
             torch.load = real_load
 
+    def test_box_that_hangs_off_the_image_is_clipped(self) -> None:
+        created = self.client.post("/api/datasets", json={"name": "Clip", "task": "detect"}).json()
+        uploaded = self.client.post(
+            f"/api/datasets/{created['id']}/images",
+            files=[("files", ("a.png", _png(), "image/png"))],
+        )
+        image_id = uploaded.json()["images"][0]["id"]
+        clipped = self.client.put(
+            f"/api/datasets/{created['id']}/images/{image_id}/labels",
+            json={"labels": [{"class_name": "xe", "x": 0.8, "y": 0.7, "w": 0.5, "h": 0.5}]},
+        )
+        self.assertEqual(clipped.status_code, 200, clipped.text)
+        box = clipped.json()["labels"][0]
+        self.assertEqual(box["x"], 0.8)
+        self.assertEqual(box["y"], 0.7)
+        self.assertEqual(box["w"], 0.2)
+        self.assertEqual(box["h"], 0.3)
+        empty = self.client.put(
+            f"/api/datasets/{created['id']}/images/{image_id}/labels",
+            json={"labels": [{"class_name": "xe", "x": 1, "y": 0, "w": 0.2, "h": 0.2}]},
+        )
+        self.assertEqual(empty.status_code, 400, empty.text)
+        self.assertIn("diện tích", empty.json()["detail"])
+
+    def test_detect_validation_images_are_held_out(self) -> None:
+        from net.datasets import materialize_detect
+
+        created = self.client.post("/api/datasets", json={"name": "Split", "task": "detect"}).json()
+        for index in range(5):
+            uploaded = self.client.post(
+                f"/api/datasets/{created['id']}/images",
+                files=[("files", (f"{index}.png", _png(), "image/png"))],
+            )
+            image_id = uploaded.json()["images"][0]["id"]
+            saved = self.client.put(
+                f"/api/datasets/{created['id']}/images/{image_id}/labels",
+                json={"labels": [{"class_name": "hop", "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}]},
+            )
+            self.assertEqual(saved.status_code, 200, saved.text)
+        dest = data_dir() / "split-check"
+        materialize_detect(created["id"], dest)
+        train = {path.name for path in (dest / "images" / "train").iterdir()}
+        val = {path.name for path in (dest / "images" / "val").iterdir()}
+        self.assertTrue(train)
+        self.assertTrue(val)
+        self.assertFalse(train & val)
+        self.assertEqual(len(train) + len(val), 5)
+
+    def test_training_refuses_the_wrong_runner(self) -> None:
+        from net.training import _require_trainable
+
+        with self.assertRaises(ValueError) as detect_caught:
+            _require_trainable({"id": "ssd300_vgg16", "task": "detect", "arch": "ssd300_vgg16"})
+        self.assertIn("YOLO", str(detect_caught.exception))
+        with self.assertRaises(ValueError) as classify_caught:
+            _require_trainable({"id": "yolov8n-cls", "task": "classify", "arch": "yolov8n-cls"})
+        self.assertIn("torchvision", str(classify_caught.exception))
+        _require_trainable({"id": "trained-x", "task": "detect", "arch": "yolo11x"})
+        _require_trainable({"id": "trained-y", "task": "classify", "arch": "resnet50"})
+
+    def test_infer_rejects_nan_and_huge_max_det(self) -> None:
+        image = {"file": ("a.png", _png(), "image/png")}
+        nan = self.client.post("/api/infer", files=image, data={"model_id": "yolov8n", "conf": "nan"})
+        self.assertGreaterEqual(nan.status_code, 400, nan.text)
+        self.assertLess(nan.status_code, 500)
+        huge = self.client.post(
+            "/api/infer",
+            files=image,
+            data={"model_id": "yolov8n", "max_det": "100000"},
+        )
+        self.assertEqual(huge.status_code, 400, huge.text)
+        self.assertIn("max_det", huge.json()["detail"])
+
+    def test_ui_file_refuses_a_sibling_prefix(self) -> None:
+        from net.app import _ui_file
+
+        root = Path(tempfile.mkdtemp(prefix="net-ui-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(root.parent / (root.name + "-evil"), ignore_errors=True))
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))
+        (root / "index.html").write_text("app", encoding="utf-8")
+        (root / "app.js").write_text("js", encoding="utf-8")
+        sibling = root.parent / (root.name + "-evil")
+        sibling.mkdir()
+        (sibling / "secret.txt").write_text("SECRET", encoding="utf-8")
+        leaked = _ui_file(root, f"../{sibling.name}/secret.txt")
+        self.assertIsNone(leaked)
+        self.assertEqual(_ui_file(root, "app.js"), (root / "app.js").resolve())
+        self.assertEqual(_ui_file(root, "shop"), (root / "index.html").resolve())
+        self.assertIsNone(_ui_file(root, "api/health"))
+
 
 @contextmanager
 def _client_host(client: TestClient, host: str):
