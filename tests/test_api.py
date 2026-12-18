@@ -44,9 +44,25 @@ class ApiTests(unittest.TestCase):
 
     def test_health_shape(self) -> None:
         body = self.client.get("/api/health").json()
-        self.assertEqual(set(body), {"ok", "device", "device_name", "vram_gb", "ram_gb"})
+        self.assertEqual(
+            set(body),
+            {
+                "ok",
+                "device",
+                "device_name",
+                "vram_gb",
+                "ram_gb",
+                "backend",
+                "precision",
+                "gpu_index",
+                "gpu_count",
+                "compute_capability",
+                "note",
+            },
+        )
         self.assertTrue(body["ok"])
         self.assertIn(body["device"], {"cpu", "cuda", "mps"})
+        self.assertIn(body["precision"], {"fp32", "fp16", "bf16"})
         self.assertGreater(body["ram_gb"], 0)
         if body["device"] != "cuda":
             self.assertIsNone(body["vram_gb"])
