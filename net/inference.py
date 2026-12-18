@@ -28,6 +28,8 @@ def infer_image(
         "task": row["task"],
         "device": device,
         "device_name": info["device_name"],
+        "precision": info.get("precision"),
+        "backend": info.get("backend"),
         "latency_ms": round((time.perf_counter() - started) * 1000, 1),
         "detections": detections,
         "classes": classes,

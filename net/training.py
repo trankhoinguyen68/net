@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import gc
 import logging
-import os
 import queue
 import re
 import shutil
@@ -17,7 +16,7 @@ from torch.utils.data import DataLoader, Dataset
 from net import db
 from net.catalog import require_model, runner_of
 from net.datasets import classification_samples, materialize_detect, require_dataset
-from net.device import dataloader_workers, torch_device, use_amp
+from net.device import autocast_dtype, cpu_threads, dataloader_workers, runtime_plan, torch_device, use_amp, yolo_device
 from net.paths import data_dir
 from net.runs import add_metric, append_log, get_run, set_status
 from net.util import now_iso
@@ -144,8 +143,10 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
     from torchvision import transforms
 
     device = run["device"]
+    plan = runtime_plan()
     if device == "cpu":
-        torch.set_num_threads(max(1, os.cpu_count() or 1))
+        torch.set_num_threads(cpu_threads())
+    append_log(run["id"], f"Runtime {plan.backend} {plan.precision} {plan.note}".strip())
     samples, classes = classification_samples(dataset["id"])
     if not samples or not classes:
         raise ValueError("Dataset phân loại chưa có ảnh đã gắn lớp")
@@ -178,7 +179,8 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
     optimizer = torch.optim.Adam(net.parameters(), lr=run["lr"])
     loss_fn = nn.CrossEntropyLoss()
     amp = use_amp(device)
-    scaler = torch.amp.GradScaler("cuda") if amp else None
+    dtype = autocast_dtype(device)
+    scaler = torch.amp.GradScaler("cuda") if amp and dtype == torch.float16 else None
     net.train()
     step = 0
     for epoch in range(run["epochs"]):
@@ -186,13 +188,19 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
             images = images.to(torch_device(device))
             targets = targets.to(torch_device(device))
             optimizer.zero_grad(set_to_none=True)
-            if amp and scaler is not None:
-                with torch.amp.autocast("cuda"):
+            if dtype is not None and scaler is not None:
+                with torch.amp.autocast("cuda", dtype=dtype):
                     logits = net(images)
                     loss = loss_fn(logits, targets)
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
+            elif dtype is not None:
+                with torch.amp.autocast("cuda", dtype=dtype):
+                    logits = net(images)
+                    loss = loss_fn(logits, targets)
+                loss.backward()
+                optimizer.step()
             else:
                 logits = net(images)
                 loss = loss_fn(logits, targets)
@@ -220,6 +228,8 @@ def train_detect(run: dict, model_row: dict, dataset: dict) -> tuple[Path, list[
         pass
 
     device = run["device"]
+    plan = runtime_plan()
+    append_log(run["id"], f"Runtime {plan.backend} {plan.precision} {plan.note}".strip())
     work = data_dir() / "runs" / run["id"]
     if work.exists():
         shutil.rmtree(work)
@@ -285,7 +295,7 @@ def _fit_yolo(model, yaml_path: Path, run: dict, work: Path, batch: int) -> None
         "imgsz": run["imgsz"],
         "batch": batch,
         "lr0": run["lr"],
-        "device": {"cuda": "0", "mps": "mps", "cpu": "cpu"}[device],
+        "device": yolo_device(device),
         "workers": dataloader_workers(device),
         "amp": use_amp(device),
         "project": str(work),

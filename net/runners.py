@@ -12,7 +12,7 @@ from PIL import Image
 from torchvision import transforms
 
 from net.catalog import runner_of
-from net.device import torch_device, yolo_device
+from net.device import autocast_dtype, torch_device, use_half, yolo_device
 from net.weights import classifier_weights, detection_weights, load_classifier, load_detector
 
 _CAPACITY = 2
@@ -127,7 +127,7 @@ def _load_ultralytics(row: dict, device: str):
             device=yolo_device(device),
             verbose=False,
             imgsz=64,
-            half=device == "cuda",
+            half=use_half(device),
         )
     return model
 
@@ -168,9 +168,10 @@ def _warmup_torch(model, device: str, *, detect: bool, transform=None) -> None:
 
 def _forward_torch(model, batch, device: str):
     model.eval()
+    dtype = autocast_dtype(device)
     with torch.inference_mode():
-        if device == "cuda":
-            with torch.autocast(device_type="cuda", dtype=torch.float16):
+        if dtype is not None:
+            with torch.autocast(device_type="cuda", dtype=dtype):
                 return model(batch)
         return model(batch)
 
@@ -184,7 +185,7 @@ def _ultra_detect(loaded: _Loaded, image: Image.Image, device: str, options: Inf
         conf=options.conf,
         iou=options.iou,
         max_det=options.max_det,
-        half=device == "cuda",
+        half=use_half(device),
     )
     result = results[0]
     height, width = result.orig_shape
@@ -216,7 +217,7 @@ def _ultra_classify(loaded: _Loaded, image: Image.Image, device: str, options: I
         device=yolo_device(device),
         verbose=False,
         imgsz=int(loaded.imgsz or 224),
-        half=device == "cuda",
+        half=use_half(device),
     )
     probs = getattr(results[0], "probs", None)
     if probs is None:
@@ -353,3 +354,10 @@ def _release(loaded: _Loaded) -> None:
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+    mps_mod = getattr(torch, "mps", None)
+    empty = getattr(mps_mod, "empty_cache", None) if mps_mod is not None else None
+    if callable(empty):
+        try:
+            empty()
+        except Exception:
+            pass
