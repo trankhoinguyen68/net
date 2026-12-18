@@ -205,6 +205,12 @@ def _export_pt(model: dict, folder: Path, filename: str) -> Path:
 
 
 def _export_onnx(model: dict, folder: Path, filename: str, imgsz: int) -> Path:
+    if runner_of(model) == "mcu":
+        from net.mcu import export_onnx
+
+        dest = folder / filename
+        export_onnx(Path(model["path"]), dest, imgsz)
+        return dest
     if runner_of(model) == "ultralytics":
         return _export_yolo_onnx(model, folder, filename, imgsz)
     if model["task"] == "detect":
@@ -268,6 +274,19 @@ def _export_net(model: dict, folder: Path, filename: str, imgsz: int, include_la
         "imgsz": imgsz,
         "device": info["device"],
     }
+    if runner_of(model) == "mcu":
+        from net.mcu import describe
+
+        info_mcu = describe(str(model.get("arch") or ""))
+        card["input"] = "RGB float32 NCHW, giá trị 0 đến 1, không chuẩn hóa ImageNet"
+        card["runtime"] = "mcu"
+        if info_mcu is not None:
+            card["stride"] = info_mcu["stride"]
+            if model["task"] == "detect" and imgsz % info_mcu["stride"] == 0:
+                card["grid"] = imgsz // info_mcu["stride"]
+                card["output"] = "logits N,C,H,W — mỗi ô là tâm vật"
+            else:
+                card["output"] = "logits N,C"
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(model["path"], arcname="weights.pt")
         archive.writestr("labels.json", json.dumps(labels, ensure_ascii=False, indent=2))

@@ -100,6 +100,8 @@ def get_trainer() -> Trainer:
 
 def _require_trainable(model: dict) -> None:
     runner = runner_of(model)
+    if runner == "mcu":
+        return
     task = model.get("task")
     if task == "classify" and runner != "torchvision":
         raise ValueError("Huấn luyện phân loại hiện hỗ trợ weight torchvision, không phải YOLO-cls")
@@ -130,7 +132,12 @@ def execute_run(run_id: str) -> None:
         if model["task"] != dataset["task"]:
             raise ValueError("Model và dataset khác loại nhiệm vụ")
         _require_trainable(model)
-        if dataset["task"] == "classify":
+        imgsz = int(run["imgsz"])
+        if runner_of(model) == "mcu":
+            from net.mcu import train as train_mcu
+
+            weights, classes, imgsz = train_mcu(run, model, dataset)
+        elif dataset["task"] == "classify":
             weights, classes = train_classify(run, model, dataset)
         else:
             weights, classes = train_detect(run, model, dataset)
@@ -148,7 +155,7 @@ def execute_run(run_id: str) -> None:
                 "path": str(weights),
                 "device_ready": True,
                 "classes": classes,
-                "imgsz": run["imgsz"],
+                "imgsz": imgsz,
                 "arch": arch,
                 "created_at": now_iso(),
             }
