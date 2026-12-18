@@ -35,7 +35,7 @@ const formats: {
   {
     id: "onnx",
     title: "ONNX",
-    subtitle: "Đem sang app khác",
+    subtitle: "App khác hoặc vi điều khiển",
     icon: Layers,
   },
   {

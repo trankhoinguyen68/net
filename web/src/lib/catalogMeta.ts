@@ -16,6 +16,7 @@ export type ModelFamily =
   | "RegNet"
   | "ShuffleNet"
   | "DenseNet"
+  | "MCU"
   | "Khác";
 
 export const FAMILY_ORDER: ModelFamily[] = [
@@ -34,6 +35,7 @@ export const FAMILY_ORDER: ModelFamily[] = [
   "RegNet",
   "ShuffleNet",
   "DenseNet",
+  "MCU",
   "Khác",
 ];
 
@@ -70,6 +72,7 @@ export function modelFamily(id: string): ModelFamily {
   if (x.startsWith("regnet_")) return "RegNet";
   if (x.includes("shufflenet")) return "ShuffleNet";
   if (x.startsWith("densenet")) return "DenseNet";
+  if (x.startsWith("mcu-")) return "MCU";
   if (x === "googlenet" || x === "inception_v3" || x === "mnasnet1_0") {
     return "Khác";
   }
@@ -532,7 +535,48 @@ const CLASSIFY: ModelSpec[] = [
   ...CLASSIFY_TORCHVISION,
 ];
 
-const SPEC: ModelSpec[] = [...DETECT, ...CLASSIFY];
+const MCU: ModelSpec[] = [
+  classify(
+    "mcu-cls-pico",
+    "MCU Classify Pico",
+    "7K",
+    0.03,
+    "Apache-2.0",
+    "Phân loại rất nhỏ cho vi điều khiển, ảnh 96×96. Xuất ONNX, ảnh RGB từ 0 đến 1.",
+    "MCU",
+  ),
+  classify(
+    "mcu-cls-nano",
+    "MCU Classify Nano",
+    "14K",
+    0.06,
+    "Apache-2.0",
+    "Phân loại nhỏ cho ESP32-S3 hoặc STM32H7, ảnh 96×96. Xuất ONNX, ảnh RGB từ 0 đến 1.",
+    "MCU",
+  ),
+  detect(
+    "mcu-det-pico",
+    "MCU Detect Pico",
+    "4K",
+    0.02,
+    "Apache-2.0",
+    "Phát hiện bằng lưới ô cho vi điều khiển, ảnh 96×96. Xuất ONNX, ảnh RGB từ 0 đến 1.",
+    undefined,
+    "MCU",
+  ),
+  detect(
+    "mcu-det-nano",
+    "MCU Detect Nano",
+    "14K",
+    0.06,
+    "Apache-2.0",
+    "Phát hiện lưới cho mạch mạnh hơn, ảnh 160×160. Xuất ONNX, ảnh RGB từ 0 đến 1.",
+    undefined,
+    "MCU",
+  ),
+];
+
+const SPEC: ModelSpec[] = [...DETECT, ...CLASSIFY, ...MCU];
 
 const PREVIEW_LIBRARY_EXTRA = new Set([
   "yolov8n-cls",
