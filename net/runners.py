@@ -75,6 +75,19 @@ _cache = ModelCache()
 def predict(row: dict, image: Image.Image, device: str, options: InferOptions) -> tuple[list[dict], list[dict]]:
     loaded = _cache.get(row, device)
     with loaded.lock:
+        if loaded.kind == "mcu":
+            from net.mcu import predict_loaded
+
+            return predict_loaded(
+                loaded.model,
+                loaded.classes,
+                loaded.imgsz,
+                row["task"],
+                image,
+                device,
+                options.conf,
+                options.max_det,
+            )
         if loaded.kind == "ultralytics" and row["task"] == "classify":
             return [], _ultra_classify(loaded, image, device, options)
         if loaded.kind == "ultralytics":
@@ -87,6 +100,14 @@ def predict(row: dict, image: Image.Image, device: str, options: InferOptions) -
 def _load_model(row: dict, device: str) -> _Loaded:
     kind = runner_of(row)
     dev = torch_device(device)
+    if kind == "mcu":
+        from net.mcu import load_mcu
+
+        model, classes, imgsz = load_mcu(Path(row["path"]), dev)
+        if device in {"cuda", "mps"}:
+            dummy = torch.zeros(1, 3, imgsz, imgsz, device=dev)
+            _forward_torch(model, dummy, device)
+        return _Loaded(model, "mcu", classes, None, imgsz, threading.Lock())
     if kind == "ultralytics":
         model = _load_ultralytics(row, device)
         classes = _class_list(getattr(model, "names", None))

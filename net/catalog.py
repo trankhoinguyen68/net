@@ -561,7 +561,13 @@ def _tv_det_items() -> list[dict]:
     return items
 
 
-CATALOG: list[dict] = _detect_items() + _ultra_cls_items() + _classify_items() + _tv_det_items()
+def _mcu_items() -> list[dict]:
+    from net.mcu import catalog_items
+
+    return catalog_items()
+
+
+CATALOG: list[dict] = _detect_items() + _ultra_cls_items() + _classify_items() + _tv_det_items() + _mcu_items()
 _BY_ID = {item["id"]: item for item in CATALOG}
 _download_locks: dict[str, threading.Lock] = {}
 _download_guard = threading.Lock()
@@ -622,7 +628,11 @@ def download(model_id: str) -> dict:
         folder = data_dir() / "library" / model_id
         folder.mkdir(parents=True, exist_ok=True)
         try:
-            if item["runner"] == "ultralytics":
+            if item["runner"] == "mcu":
+                from net.mcu import write_initial
+
+                path, classes = write_initial(folder / "model.pt", item["arch"])
+            elif item["runner"] == "ultralytics":
                 path, classes = _download_detect(folder, item)
             elif item["task"] == "detect":
                 path, classes = _download_torch_detect(folder / "model.pt", item)
@@ -690,9 +700,11 @@ def runner_of(row: dict) -> str:
     if item is not None:
         return str(item["runner"])
     arch = str(row.get("arch") or "")
+    if arch.startswith("mcu-"):
+        return "mcu"
     if arch.endswith("-cls"):
         return "ultralytics"
-    if row.get("task") == "detect" and not arch.startswith(("fasterrcnn", "retinanet", "fcos", "ssd")):
+    if row.get("task") == "detect" and not arch.startswith(("fasterrcnn", "retinanet", "fcos", "ssd", "mcu-")):
         return "ultralytics"
     return "torchvision"
 
