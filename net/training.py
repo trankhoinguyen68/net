@@ -98,6 +98,26 @@ def get_trainer() -> Trainer:
     return _trainer
 
 
+def _require_trainable(model: dict) -> None:
+    runner = runner_of(model)
+    task = model.get("task")
+    if task == "classify" and runner != "torchvision":
+        raise ValueError("Huấn luyện phân loại hiện hỗ trợ weight torchvision, không phải YOLO-cls")
+    if task == "detect" and runner != "ultralytics":
+        raise ValueError("Huấn luyện phát hiện hiện hỗ trợ YOLO và RT-DETR")
+
+
+def _as_logits(output):
+    if torch.is_tensor(output):
+        return output
+    logits = getattr(output, "logits", None)
+    if torch.is_tensor(logits):
+        return logits
+    if isinstance(output, (tuple, list)) and output and torch.is_tensor(output[0]):
+        return output[0]
+    raise ValueError("Mô hình không trả về logits")
+
+
 def execute_run(run_id: str) -> None:
     run = get_run(run_id)
     if run is None or run["status"] in {"done", "error"}:
@@ -109,12 +129,14 @@ def execute_run(run_id: str) -> None:
         dataset = require_dataset(run["dataset_id"])
         if model["task"] != dataset["task"]:
             raise ValueError("Model và dataset khác loại nhiệm vụ")
+        _require_trainable(model)
         if dataset["task"] == "classify":
             weights, classes = train_classify(run, model, dataset)
-            arch = "mobilenet_v3_small"
         else:
             weights, classes = train_detect(run, model, dataset)
-            arch = "yolov8n"
+        arch = str(model.get("arch") or "")
+        if not arch:
+            arch = "yolov8n" if dataset["task"] == "detect" else "mobilenet_v3_small"
         trained_id = f"trained-{run_id}"
         db.save_model(
             {
@@ -181,6 +203,8 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
     amp = use_amp(device)
     dtype = autocast_dtype(device)
     scaler = torch.amp.GradScaler("cuda") if amp and dtype == torch.float16 else None
+    if hasattr(net, "aux_logits"):
+        net.aux_logits = False
     net.train()
     step = 0
     for epoch in range(run["epochs"]):
@@ -190,19 +214,19 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
             optimizer.zero_grad(set_to_none=True)
             if dtype is not None and scaler is not None:
                 with torch.amp.autocast("cuda", dtype=dtype):
-                    logits = net(images)
+                    logits = _as_logits(net(images))
                     loss = loss_fn(logits, targets)
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
             elif dtype is not None:
                 with torch.amp.autocast("cuda", dtype=dtype):
-                    logits = net(images)
+                    logits = _as_logits(net(images))
                     loss = loss_fn(logits, targets)
                 loss.backward()
                 optimizer.step()
             else:
-                logits = net(images)
+                logits = _as_logits(net(images))
                 loss = loss_fn(logits, targets)
                 loss.backward()
                 optimizer.step()
@@ -235,7 +259,7 @@ def train_detect(run: dict, model_row: dict, dataset: dict) -> tuple[Path, list[
         shutil.rmtree(work)
     work.mkdir(parents=True, exist_ok=True)
     yaml_path, classes, count = materialize_detect(dataset["id"], work / "data")
-    append_log(run["id"], f"Huấn luyện YOLOv8n, {count} ảnh, lớp: {', '.join(classes)}")
+    append_log(run["id"], f"Huấn luyện {model_row['name']}, {count} ảnh, lớp: {', '.join(classes)}")
     base = work / "base.pt"
     shutil.copy2(model_row["path"], base)
     model = YOLO(str(base))

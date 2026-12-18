@@ -117,17 +117,31 @@ def normalize_labels(task: str, labels: list) -> list[dict]:
             raise ValueError("Nhãn detect cần class_name, x, y, w, h") from exc
         if not all(math.isfinite(number) for number in (x, y, w, h)):
             raise ValueError("Tọa độ nhãn phải là số hữu hạn")
-        x, y, w, h = clamp01(x), clamp01(y), clamp01(w), clamp01(h)
+        fitted = _fit_box(x, y, w, h)
+        if fitted is None:
+            raise ValueError("Hộp phải nằm trong ảnh và có diện tích")
+        x, y, w, h = fitted
         cleaned.append(
             {
                 "class_name": name,
-                "x": round(x, 6),
-                "y": round(y, 6),
-                "w": round(w, 6),
-                "h": round(h, 6),
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": h,
             }
         )
     return cleaned
+
+
+def _fit_box(x: float, y: float, w: float, h: float) -> tuple[float, float, float, float] | None:
+    x, y, w, h = clamp01(x), clamp01(y), clamp01(w), clamp01(h)
+    if x + w > 1:
+        w = 1 - x
+    if y + h > 1:
+        h = 1 - y
+    if w <= 0 or h <= 0:
+        return None
+    return round(x, 6), round(y, 6), round(w, 6), round(h, 6)
 
 
 def add_images(dataset_id: str, files: list[tuple[str, bytes]]) -> dict:
@@ -274,8 +288,9 @@ def classification_samples(dataset_id: str) -> tuple[list[tuple[str, int]], list
     for image in images:
         for label in image["labels"]:
             name = str(label.get("class_name", "")).strip()
-            if name in index and Path(image["path"]).is_file():
-                samples.append((image["path"], index[name]))
+            path = _readable_image(image["path"])
+            if name in index and path is not None:
+                samples.append((str(path), index[name]))
                 break
     return samples, names
 
@@ -294,14 +309,22 @@ def materialize_detect(dataset_id: str, dest: Path) -> tuple[Path, list[str], in
             if not all(key in label for key in ("x", "y", "w", "h")):
                 continue
             boxes.append(label)
-        if boxes and Path(image["path"]).is_file():
-            labeled.append((image, boxes))
+        path = _readable_image(image["path"])
+        if boxes and path is not None:
+            stored = dict(image)
+            stored["path"] = str(path)
+            labeled.append((stored, boxes))
     if not labeled:
         raise ValueError("Dataset detect chưa có hộp")
     if not names:
         raise ValueError("Dataset detect chưa có lớp")
-    train = labeled
-    val = labeled if len(labeled) == 1 else labeled[-max(1, len(labeled) // 5) :]
+    if len(labeled) == 1:
+        train = labeled
+        val = labeled
+    else:
+        holdout = max(1, len(labeled) // 5)
+        val = labeled[-holdout:]
+        train = labeled[:-holdout]
     _write_split(dest / "images" / "train", dest / "labels" / "train", train, index)
     _write_split(dest / "images" / "val", dest / "labels" / "val", val, index)
     yaml_path = dest / "data.yaml"
@@ -616,17 +639,31 @@ def _parse_yolo_file(text: str, names: list[str]) -> list[dict]:
                 continue
         except ValueError:
             continue
+        fitted = _fit_box(cx - width / 2, cy - height / 2, width, height)
+        if fitted is None:
+            continue
+        x, y, w, h = fitted
         name = names[cls] if 0 <= cls < len(names) else f"class_{cls}"
         labels.append(
             {
                 "class_name": name,
-                "x": round(clamp01(cx - width / 2), 6),
-                "y": round(clamp01(cy - height / 2), 6),
-                "w": round(clamp01(width), 6),
-                "h": round(clamp01(height), 6),
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": h,
             }
         )
     return labels
+
+
+def _readable_image(path: str) -> Path | None:
+    try:
+        resolved = resolve_inside_data(Path(path))
+    except NotFound:
+        return None
+    if not resolved.is_file():
+        return None
+    return resolved
 
 
 def _extract_zip(payload: bytes, dest: Path) -> None:
