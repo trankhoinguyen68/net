@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+/*
+  Nét: a viewfinder, not a chat shell.
+  Cool ink field, a chartreuse stroke, square-ish controls.
+  Specs use a mono face so sizes and ids read like a camera readout.
+*/
+@theme {
+  --color-page: #0b0e14;
+  --color-sidebar: #10141c;
+  --color-card: #151a24;
+  --color-card-hover: #1c2330;
+  --color-border: #2a3344;
+  --color-muted: #8b97a8;
+  --color-accent: #e4f25a;
+  --color-accent-dim: #c6d63a;
+  --color-ink: #1a2208;
+  --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-spec: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  background:
+    radial-gradient(720px 360px at 0% 0%, rgba(228, 242, 90, 0.05), transparent 60%),
+    var(--color-page);
+  color: #eef2f6;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(228, 242, 90, 0.35);
+  color: #111;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 2px;
+}
+
+input,
+select,
+textarea,
+button {
+  font-family: inherit;
+}
+
+.spec {
+  font-family: var(--font-spec);
+  font-size: 0.72rem;
+  letter-spacing: 0;
+}
