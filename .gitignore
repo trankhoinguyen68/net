@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime data, weights, datasets, packages
+data/
+*.pt
+*.pth
+*.onnx
+
+# Web UI build
+web/node_modules/
+web/dist/
+
+# Secrets
+.env
+.env.*
+*.pem

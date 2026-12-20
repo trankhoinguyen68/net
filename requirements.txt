@@ -1,0 +1,12 @@
+# A machine with an NVIDIA GPU should install the CUDA wheel from https://pytorch.org
+# Apple Silicon uses the default wheel (MPS).
+
+fastapi>=0.115.0
+uvicorn>=0.32.0
+python-multipart>=0.0.9
+torch>=2.6.0
+torchvision>=0.21.0
+ultralytics>=8.4.0
+pillow>=10.0.0
+onnx>=1.16.0
+pyyaml>=6.0.2
