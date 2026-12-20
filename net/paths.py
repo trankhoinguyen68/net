@@ -9,7 +9,7 @@ from net.util import NotFound
 def data_dir() -> Path:
     override = os.environ.get("NET_DATA")
     base = Path(override).expanduser() if override else Path.cwd() / "data"
-    return base
+    return base.resolve()
 
 
 def prepare_runtime() -> Path:

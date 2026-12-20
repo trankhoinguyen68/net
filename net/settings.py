@@ -8,7 +8,7 @@ from net.paths import data_dir, prepare_runtime
 
 
 def server_host() -> str:
-    return os.environ.get("NET_HOST", "0.0.0.0")
+    return os.environ.get("NET_HOST", "127.0.0.1")
 
 
 def server_port() -> int:
@@ -68,14 +68,14 @@ def _lan_ips() -> list[str]:
 
 def lan_urls(port: int | None = None) -> list[str]:
     port = server_port() if port is None else port
-    urls = [f"http://{ip}:{port}" for ip in _lan_ips()]
-    local = f"http://localhost:{port}"
-    if local not in urls:
-        urls.append(local)
-    loopback = f"http://127.0.0.1:{port}"
-    if loopback not in urls:
-        urls.append(loopback)
-    return urls
+    host = server_host()
+    if host in {"::1", "::"}:
+        return [f"http://[::1]:{port}"]
+    if host not in {"127.0.0.1", "localhost", "0.0.0.0"}:
+        address = f"[{host}]" if ":" in host else host
+        return [f"http://{address}:{port}"]
+    ips = _lan_ips() if host == "0.0.0.0" else []
+    return [f"http://{ip}:{port}" for ip in [*ips, "localhost", "127.0.0.1"]]
 
 
 def settings_payload() -> dict:
