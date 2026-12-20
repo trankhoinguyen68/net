@@ -41,11 +41,21 @@ def recover_interrupted() -> None:
 
 
 def create_package(*, model_id: str, fmt: str, imgsz: int, include_labels: bool) -> dict:
-    if fmt not in {"onnx", "pt", "net"}:
-        raise ValueError("format phải là onnx, pt hoặc net")
+    if fmt not in {"onnx", "pt", "net", "mcu"}:
+        raise ValueError("format phải là onnx, pt, net hoặc mcu")
     if imgsz < 1:
         raise ValueError("imgsz phải lớn hơn 0")
     model = require_model(model_id)
+    if runner_of(model) == "mcu":
+        from net.mcu import describe
+
+        spec = describe(model["arch"])
+        if spec is None or spec["task"] != model["task"]:
+            raise ValueError("Kiến trúc MCU không hợp lệ")
+        # Older clients send a desktop default (640) even for fixed-size MCU models.
+        imgsz = spec["imgsz"]
+    elif fmt == "mcu":
+        raise ValueError("Gói MCU chỉ hỗ trợ mô hình MCU Pico và Nano")
     package_id = new_id()
     filename = _filename(model_id, fmt)
     row = {
@@ -114,8 +124,8 @@ def package_file(package_id: str) -> tuple[Path, str]:
 
 def _filename(model_id: str, fmt: str) -> str:
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", model_id).strip("-") or "model"
-    if fmt == "net":
-        return f"{stem}.net.zip"
+    if fmt in {"net", "mcu"}:
+        return f"{stem}.{fmt}.zip"
     if fmt == "onnx":
         return f"{stem}.onnx"
     return f"{stem}.pt"
@@ -186,6 +196,11 @@ def execute_package(package_id: str) -> None:
             path = _export_pt(model, folder, row["filename"])
         elif row["format"] == "onnx":
             path = _export_onnx(model, folder, row["filename"], int(row["imgsz"]))
+        elif row["format"] == "mcu":
+            from net.mcu_export import export_bundle
+
+            path = folder / row["filename"]
+            export_bundle(model, path, bool(row["include_labels"]))
         else:
             path = _export_net(model, folder, row["filename"], int(row["imgsz"]), bool(row["include_labels"]))
         if not path.is_file() or path.stat().st_size <= 0:

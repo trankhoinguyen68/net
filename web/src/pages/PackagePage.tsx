@@ -1,6 +1,7 @@
 import {
   Box,
   Check,
+  Cpu,
   Download,
   FileArchive,
   Layers,
@@ -9,6 +10,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
+import { canInfer } from "../lib/modelDisplay";
 import type { LibraryModel, PackageFormat, PackageJob } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
 import { ICON } from "../components/icons";
@@ -32,6 +34,12 @@ const formats: {
   subtitle: string;
   icon: typeof Box;
 }[] = [
+  {
+    id: "mcu",
+    title: "MCU · C/C++",
+    subtitle: "Header, mã mẫu và ước tính RAM/flash",
+    icon: Cpu,
+  },
   {
     id: "onnx",
     title: "ONNX",
@@ -63,18 +71,18 @@ export function PackagePage() {
     const list = isPreview
       ? previewLibrary
       : (libQ.data?.models ?? []);
-    return [...list].sort((a, b) => {
+    return list.filter(canInfer).sort((a, b) => {
       if (a.source === "trained" && b.source !== "trained") return -1;
       if (b.source === "trained" && a.source !== "trained") return 1;
       return a.name.localeCompare(b.name);
     });
   }, [isPreview, libQ.data]);
 
-  const initialModel =
-    search.get("model_id") ?? models.find((m) => m.source === "trained")?.id ?? models[0]?.id ?? "";
+  const linkedModel = search.get("model") ?? search.get("model_id");
+  const initialModel = linkedModel ?? models[0]?.id ?? "";
 
-  const [modelId, setModelId] = useState(initialModel);
-  const [format, setFormat] = useState<PackageFormat>("net");
+  const [modelId, setModelId] = useState("");
+  const [chosenFormat, setFormat] = useState<PackageFormat | null>(null);
   const [imgsz, setImgsz] = useState(640);
   const [includeLabels, setIncludeLabels] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -82,15 +90,16 @@ export function PackagePage() {
   const [result, setResult] = useState<(PackageJob & { preview?: boolean }) | null>(
     null,
   );
-  const [settingsToken, setSettingsToken] = useState("TOKEN");
 
   useEffect(() => {
-    const m = search.get("model_id");
-    if (m) setModelId(m);
-  }, [search]);
+    setModelId("");
+    setFormat(null);
+    setError(null);
+    setResult(null);
+  }, [linkedModel]);
 
   useEffect(() => {
-    if (search.get("demo") === "done") {
+    if (isPreview && search.get("demo") === "done") {
       setModelId(initialModel || "runs/demo-detect-v1");
       setResult({
         id: "preview-pkg-demo",
@@ -102,17 +111,17 @@ export function PackagePage() {
         preview: true,
       });
     }
-  }, [search, initialModel]);
+  }, [search, initialModel, isPreview]);
 
-  useEffect(() => {
-    if (!engineUp) return;
-    void api.settings().then((s) => setSettingsToken(s.token)).catch(() => {});
-  }, [engineUp]);
-
-  const pickModel = modelId || models[0]?.id || "";
+  const pickModel = modelId || initialModel;
+  const selected = models.find((m) => m.id === pickModel);
+  const isMcu = selected?.family === "mcu" || Boolean(selected?.arch?.startsWith("mcu-"));
+  const nativeSize = selected?.imgsz || (selected?.arch === "mcu-det-nano" ? 160 : 96);
+  const format = isMcu ? chosenFormat ?? "mcu" : !chosenFormat || chosenFormat === "mcu" ? "net" : chosenFormat;
+  const canExport = selected?.device_ready && !(isPreview && isMcu);
 
   const runPackage = async () => {
-    if (!pickModel) return;
+    if (!canExport) return;
     setBusy(true);
     setError(null);
     setResult(null);
@@ -132,13 +141,14 @@ export function PackagePage() {
         let job = await api.createPackage({
           model_id: pickModel,
           format,
-          imgsz,
+          imgsz: isMcu ? nativeSize : imgsz,
           include_labels: includeLabels,
         });
         while (job.status === "queued" || job.status === "running") {
           await new Promise((r) => setTimeout(r, 400));
           job = await api.package(job.id);
         }
+        if (job.status === "error") throw new Error(job.error || "Đóng gói thất bại");
         setResult(job);
       }
     } catch (e) {
@@ -172,7 +182,14 @@ export function PackagePage() {
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => setModelId(m.id)}
+                  disabled={busy}
+                  aria-pressed={pickModel === m.id}
+                  onClick={() => {
+                    setModelId(m.id);
+                    setFormat(null);
+                    setResult(null);
+                    setError(null);
+                  }}
                   className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left text-sm transition-colors ${
                     pickModel === m.id
                       ? "border-accent/50 bg-accent/10 text-white"
@@ -190,15 +207,21 @@ export function PackagePage() {
 
           <Card className="p-5">
             <h3 className="mb-3 text-sm font-medium text-white">Định dạng</h3>
-            <p className="grid gap-3 sm:grid-cols-3">
-              {formats.map((f) => {
+            <div className={`grid gap-3 ${isMcu ? "sm:grid-cols-2 md:grid-cols-4" : "sm:grid-cols-3"}`}>
+              {formats.filter((f) => isMcu || f.id !== "mcu").map((f) => {
                 const Icon = f.icon;
                 const active = format === f.id;
                 return (
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => setFormat(f.id)}
+                    disabled={busy}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setFormat(f.id);
+                      setResult(null);
+                      setError(null);
+                    }}
                     className={`rounded-2xl border p-4 text-left transition-colors ${
                       active
                         ? "border-accent bg-accent/10"
@@ -220,31 +243,56 @@ export function PackagePage() {
                   </button>
                 );
               })}
-            </p>
+            </div>
           </Card>
 
           <Card className="space-y-4 p-5">
-            <Slider
-              label="Kích thước ảnh"
-              value={imgsz}
-              min={320}
-              max={1280}
-              step={32}
-              onChange={setImgsz}
-            />
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-muted">Kèm tên lớp</span>
-              <Toggle
-                checked={includeLabels}
-                onChange={setIncludeLabels}
-                label="Kèm tên lớp"
+            {isMcu ? (
+              <div className="space-y-2 text-sm text-muted">
+                <p className="font-medium text-white">MCU · RGB {nativeSize} × {nativeSize} cố định</p>
+                {format === "mcu" && (
+                  <p>
+                    Trọng số INT8, tính toán FP32. Gói ZIP có net_model.h và example.c.
+                    Kiểm tra RAM và flash trong card.json trước khi nạp lên mạch.
+                    Đây không phải gói TFLite Micro.
+                  </p>
+                )}
+                {selected?.source === "shop" && (
+                  <p className="text-amber-200">Bản khởi tạo chưa học. Hãy train trước khi dùng để dự đoán.</p>
+                )}
+                {isPreview && <p>Khởi động engine để xuất mô hình MCU.</p>}
+              </div>
+            ) : (
+              <Slider
+                label="Kích thước ảnh"
+                value={imgsz}
+                min={320}
+                max={1280}
+                step={32}
+                onChange={setImgsz}
               />
-            </div>
+            )}
+            {(format === "net" || format === "mcu") && (
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted">Kèm tên lớp</span>
+                <Toggle
+                  checked={includeLabels}
+                  onChange={(value) => {
+                    if (!busy) {
+                      setIncludeLabels(value);
+                      setResult(null);
+                    }
+                  }}
+                  label="Kèm tên lớp"
+                />
+              </div>
+            )}
+            {!selected?.device_ready && <p className="text-sm text-amber-200">Chọn mô hình đã tải trong thư viện.</p>}
           </Card>
 
           <Button
             variant="primary"
-            disabled={busy || !pickModel}
+            disabled={busy || !canExport}
             onClick={runPackage}
           >
             {busy ? "Đang đóng gói…" : "Đóng gói"}
@@ -285,7 +333,7 @@ export function PackagePage() {
               </div>
               <pre className="mt-4 overflow-x-auto rounded-xl border border-border bg-[#0d0d0d] p-3 font-mono text-xs text-[#bbb]">
                 {`curl -s -OJ "${typeof window !== "undefined" ? window.location.origin : ""}/v1/packages/${result.id}/download" \\
-  -H "Authorization: Bearer ${settingsToken}"`}
+  -H "Authorization: Bearer $NET_TOKEN"`}
               </pre>
             </Card>
           ) : null}
