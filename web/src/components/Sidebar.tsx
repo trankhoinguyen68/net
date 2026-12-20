@@ -3,6 +3,8 @@ import {
   Database,
   FlaskConical,
   FolderKanban,
+  GitCompare,
+  Images,
   LayoutGrid,
   Package,
   Settings2,
@@ -29,6 +31,8 @@ const nav: {
   end?: boolean;
 }[] = [
   { to: "/", id: "try", label: "Thử", icon: Sparkles, end: true },
+  { to: "/so-sanh", id: "compare", label: "So sánh", icon: GitCompare },
+  { to: "/hang-loat", id: "batch", label: "Hàng loạt", icon: Images },
   { to: "/shop", id: "shop", label: "Shop", icon: LayoutGrid },
   { to: "/train", id: "train", label: "Train", icon: FlaskConical },
   { to: "/dataset", id: "dataset", label: "Dữ liệu", icon: Database },
