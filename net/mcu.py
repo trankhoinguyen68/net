@@ -17,13 +17,13 @@ import numpy as np
 import torch
 import torch.nn as nn
 from PIL import Image
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import Dataset
 
 from net import db
 from net.datasets import class_names_from_labels, classification_samples
-from net.device import autocast_dtype, configure, cpu_threads, dataloader_workers, torch_device, use_amp
+from net.device import autocast_dtype, configure, cpu_threads, torch_device
 from net.paths import data_dir, resolve_inside_data
-from net.runs import add_metric, append_log
+from net.runs import append_log
 from net.util import NotFound
 
 _SPECS: dict[str, dict] = {
@@ -256,14 +256,9 @@ def _train_classify(run: dict, model_row: dict, dataset: dict, arch: str, imgsz:
     net, _previous, _saved = load_mcu(Path(model_row["path"]), "cpu")
     net = _adapt(net, arch, len(classes))
     append_log(run["id"], f"Fine-tune {model_row['name']}, {len(samples)} ảnh, lớp: {', '.join(classes)}")
-    transform = _transform(imgsz)
-    loader = DataLoader(
-        _ImageLabels(samples, transform),
-        batch_size=min(int(run["batch"]), len(samples)),
-        shuffle=True,
-        num_workers=dataloader_workers(run["device"]),
-    )
-    _fit(run, net, loader, nn.CrossEntropyLoss(), classes)
+    from net.training import fit_native
+
+    fit_native(run, net, _ImageLabels(samples, _transform(imgsz)), nn.CrossEntropyLoss(), classes)
     dest = data_dir() / "library" / f"trained-{run['id']}" / "model.pt"
     save_mcu(dest, net.cpu(), arch, classes, imgsz)
     return dest, classes, imgsz
@@ -277,56 +272,14 @@ def _train_detect(run: dict, model_row: dict, dataset: dict, arch: str, imgsz: i
     net, _previous, _saved = load_mcu(Path(model_row["path"]), "cpu")
     net = _adapt(net, arch, len(classes))
     append_log(run["id"], f"Fine-tune {model_row['name']}, {len(samples)} ảnh, lớp: {', '.join(classes)}")
-    loader = DataLoader(
-        _GridLabels(samples, _transform(imgsz), len(classes), grid),
-        batch_size=min(int(run["batch"]), len(samples)),
-        shuffle=True,
-        num_workers=dataloader_workers(run["device"]),
-    )
+    from net.training import fit_native
+
+    labels = _GridLabels(samples, _transform(imgsz), len(classes), grid)
     weight = torch.tensor(8.0)
-    _fit(run, net, loader, nn.BCEWithLogitsLoss(pos_weight=weight), classes)
+    fit_native(run, net, labels, nn.BCEWithLogitsLoss(pos_weight=weight), classes)
     dest = data_dir() / "library" / f"trained-{run['id']}" / "model.pt"
     save_mcu(dest, net.cpu(), arch, classes, imgsz)
     return dest, classes, imgsz
-
-
-def _fit(run: dict, net: nn.Module, loader: DataLoader, loss_fn: nn.Module, classes: list[str]) -> None:
-    device = run["device"]
-    dev = torch_device(device)
-    net.to(dev)
-    loss_fn.to(dev)
-    optimizer = torch.optim.Adam(net.parameters(), lr=float(run["lr"]))
-    amp = use_amp(device)
-    dtype = autocast_dtype(device)
-    scaler = torch.amp.GradScaler("cuda") if amp and dtype == torch.float16 else None
-    net.train()
-    step = 0
-    for _epoch in range(int(run["epochs"])):
-        for images, targets in loader:
-            images = images.to(dev)
-            targets = targets.to(dev)
-            optimizer.zero_grad(set_to_none=True)
-            if dtype is not None and scaler is not None:
-                with torch.amp.autocast("cuda", dtype=dtype):
-                    loss = loss_fn(net(images), targets)
-                scaler.scale(loss).backward()
-                scaler.step(optimizer)
-                scaler.update()
-            elif dtype is not None:
-                with torch.amp.autocast("cuda", dtype=dtype):
-                    loss = loss_fn(net(images), targets)
-                loss.backward()
-                optimizer.step()
-            else:
-                loss = loss_fn(net(images), targets)
-                loss.backward()
-                optimizer.step()
-            step += 1
-            value = float(loss.detach().cpu())
-            add_metric(run["id"], step, value)
-            append_log(run["id"], f"step {step} loss {value:.4f}")
-    if not classes:
-        raise ValueError("Thiếu tên lớp")
 
 
 def _detection_samples(dataset_id: str) -> tuple[list[tuple[str, list[tuple[int, float, float]]]], list[str]]:

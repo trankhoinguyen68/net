@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from PIL import Image
@@ -30,6 +31,7 @@ from net.datasets import (
     require_dataset,
     set_labels,
 )
+from net.export import router as export_router
 from net.inference import infer_image
 from net.packages import (
     create_package,
@@ -41,9 +43,10 @@ from net.packages import (
 )
 from net.packages import get_packager
 from net.paths import prepare_runtime
-from net.runs import create_run, get_run, list_runs, load_runs, public_run
+from net.runs import get_run, list_runs, load_runs, public_run
 from net.runs import recover_interrupted as recover_runs
 from net.settings import read_token, settings_payload
+from net.train_api import router as train_router, start_run
 from net.training import get_trainer
 from net import __version__
 
@@ -58,24 +61,13 @@ class ProjectIn(BaseModel):
     notes: str | None = None
 
 
-class RunIn(BaseModel):
-    model_id: str
-    dataset_id: str
-    project_id: str | None = None
-    preset: Literal["fast", "standard", "custom"]
-    epochs: int | None = None
-    batch: int | None = None
-    imgsz: int | None = None
-    lr: float | None = None
-
-
 class LabelsIn(BaseModel):
     labels: list
 
 
 class PackageIn(BaseModel):
     model_id: str
-    format: Literal["onnx", "pt", "net"]
+    format: Literal["onnx", "pt", "net", "mcu"]
     imgsz: int
     include_labels: bool
 
@@ -95,7 +87,7 @@ def create_app() -> FastAPI:
         get_packager().start()
         yield
 
-    app = FastAPI(title="Nét", version=__version__, lifespan=lifespan, default_response_class=UTF8JSONResponse)
+    app = FastAPI(title="Nét Studio", version=__version__, lifespan=lifespan, default_response_class=UTF8JSONResponse)
 
     @app.middleware("http")
     async def _require_lan_token(request: Request, call_next):
@@ -194,14 +186,14 @@ def create_app() -> FastAPI:
             if not isinstance(body, dict):
                 raise ValueError("Body phải là JSON object")
             return create_empty_dataset(str(body.get("name", "")), str(body.get("task", "")))
-        form = await request.form()
-        upload = form.get("file")
-        name = str(form.get("name") or "")
-        task = str(form.get("task") or "")
-        if upload is None or not hasattr(upload, "read"):
-            raise ValueError("Thiếu file zip")
-        payload = await upload.read()
-        return import_zip(name, task, payload)
+        async with request.form() as form:
+            upload = form.get("file")
+            name = str(form.get("name") or "")
+            task = str(form.get("task") or "")
+            if upload is None or isinstance(upload, str):
+                raise ValueError("Thiếu file zip")
+            payload = await upload.read()
+        return await run_in_threadpool(import_zip, name, task, payload)
 
     @app.get("/api/datasets/{dataset_id}")
     def dataset_one(dataset_id: str):
@@ -212,7 +204,7 @@ def create_app() -> FastAPI:
         payload = []
         for item in files:
             payload.append((item.filename or "image", await item.read()))
-        return add_images(dataset_id, payload)
+        return await run_in_threadpool(add_images, dataset_id, payload)
 
     @app.get("/api/datasets/{dataset_id}/images/{image_id}")
     def download_image(dataset_id: str, image_id: str):
@@ -227,31 +219,8 @@ def create_app() -> FastAPI:
         remove_image(dataset_id, image_id)
         return Response(status_code=204)
 
-    @app.post("/api/runs")
-    def start_run(body: RunIn):
-        from net.catalog import require_model
-
-        model = require_model(body.model_id)
-        dataset = require_dataset(body.dataset_id)
-        if model["task"] != dataset["task"]:
-            raise ValueError("Model và dataset khác loại nhiệm vụ")
-        project_id = (body.project_id or "").strip()
-        if project_id and db.get_project(project_id) is None:
-            raise NotFound("Không thấy project")
-        run = create_run(
-            model_id=model["id"],
-            dataset_id=dataset["id"],
-            project_id=project_id,
-            preset=body.preset,
-            task=dataset["task"],
-            epochs=body.epochs,
-            batch=body.batch,
-            imgsz=body.imgsz,
-            lr=body.lr,
-        )
-        get_trainer().submit(run["id"])
-        current = get_run(run["id"]) or run
-        return public_run(current)
+    app.include_router(train_router)
+    app.post("/api/runs")(start_run)
 
     @app.get("/api/runs")
     def runs():
@@ -289,7 +258,7 @@ def create_app() -> FastAPI:
                 if run["status"] != last_status:
                     yield _sse("status", json.dumps({"status": run["status"]}, ensure_ascii=False))
                     last_status = run["status"]
-                if run["status"] in {"done", "error"}:
+                if run["status"] in {"done", "error", "paused"}:
                     break
                 ticks += 1
                 if ticks % 8 == 0:
@@ -371,6 +340,7 @@ def create_app() -> FastAPI:
     def v1_package(_auth: Annotated[None, Depends(_bearer)], package_id: str):
         return _package_response(package_id)
 
+    app.include_router(export_router)
     _mount_ui(app)
     return app
 
@@ -401,9 +371,14 @@ async def _infer_upload(
     iou: float | None = None,
     max_det: int | None = None,
 ) -> dict:
-    data = await file.read()
-    if len(data) > 25 * 1024 * 1024:
+    limit = 25 * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit:
         raise ValueError("Ảnh quá lớn")
+    return await run_in_threadpool(_infer_bytes, data, model_id, conf, iou, max_det)
+
+
+def _infer_bytes(data: bytes, model_id: str, conf: float | None, iou: float | None, max_det: int | None) -> dict:
     try:
         image = Image.open(io.BytesIO(data))
         image.load()
@@ -450,7 +425,7 @@ def _sse(event: str, data: str) -> str:
 
 
 def _mount_ui(app: FastAPI) -> None:
-    dist = Path.cwd() / "web" / "dist"
+    dist = Path(__file__).resolve().parents[1] / "web" / "dist"
     index = dist / "index.html"
     if not index.is_file():
         return
@@ -473,7 +448,7 @@ def _ui_file(dist: Path, full_path: str) -> Path | None:
     if not index.is_file():
         return None
     relative = full_path.replace("\\", "/").lstrip("/")
-    if relative in {"api", "v1"} or relative.startswith("api/") or relative.startswith("v1/"):
+    if relative == "v1" or relative.startswith(("api/", "v1/")):
         return None
     candidate = (root / relative).resolve()
     if candidate != root and root not in candidate.parents:

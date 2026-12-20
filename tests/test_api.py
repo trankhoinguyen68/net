@@ -225,6 +225,28 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(body["classes"], 2)
         self.assertFalse(body["sample"])
 
+    def test_dataset_export_round_trip(self) -> None:
+        for task, manifest in (("detect", "data.yaml"), ("classify", "labels.json")):
+            with self.subTest(task=task):
+                url = f"/api/datasets/sample-{task}"
+                original = self.client.get(url).json()
+                archive = self.client.get(f"{url}/export")
+                self.assertEqual(archive.status_code, 200)
+                self.assertEqual(archive.headers["content-type"], "application/zip")
+                with zipfile.ZipFile(io.BytesIO(archive.content)) as zf:
+                    self.assertIn(manifest, zf.namelist())
+                result = self.client.post(
+                    "/api/datasets",
+                    data={"name": "Round trip", "task": task},
+                    files={"file": ("sample.zip", archive.content, "application/zip")},
+                )
+                self.assertEqual(result.status_code, 200, result.text)
+                restored = self.client.get(f"/api/datasets/{result.json()['id']}").json()
+                self.assertTrue(restored["classes"])
+                self.assertEqual(restored["classes"], original["classes"])
+                self.assertEqual(len(restored["images"]), len(original["images"]))
+                self.assertTrue(all(img["labels"] for img in restored["images"]))
+
     def test_lan_requires_token(self) -> None:
         missing = self.client.get("/v1/models")
         self.assertEqual(missing.status_code, 401)

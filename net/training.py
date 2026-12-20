@@ -7,6 +7,7 @@ import re
 import shutil
 import threading
 import traceback
+from contextlib import nullcontext
 from pathlib import Path
 
 import torch
@@ -14,11 +15,14 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
 from net import db
-from net.catalog import require_model, runner_of
+from net.catalog import is_trainable, require_model, runner_of
 from net.datasets import classification_samples, materialize_detect, require_dataset
 from net.device import autocast_dtype, cpu_threads, dataloader_workers, runtime_plan, torch_device, use_amp, yolo_device
 from net.paths import data_dir
-from net.runs import add_metric, append_log, get_run, set_status
+from net.runs import (
+    add_metric, append_log, checkpoint_path, get_run, pause_requested,
+    record_map, reduce_auto_batch, set_status, transition,
+)
 from net.util import now_iso
 from net.weights import adapt_classifier, file_size_mb, load_classifier, save_classifier
 
@@ -99,14 +103,11 @@ def get_trainer() -> Trainer:
 
 
 def _require_trainable(model: dict) -> None:
-    runner = runner_of(model)
-    if runner == "mcu":
+    if is_trainable(model):
         return
-    task = model.get("task")
-    if task == "classify" and runner != "torchvision":
+    if model["task"] == "classify":
         raise ValueError("Huấn luyện phân loại hiện hỗ trợ weight torchvision, không phải YOLO-cls")
-    if task == "detect" and runner != "ultralytics":
-        raise ValueError("Huấn luyện phát hiện hiện hỗ trợ YOLO và RT-DETR")
+    raise ValueError("Huấn luyện phát hiện hiện hỗ trợ YOLO và RT-DETR")
 
 
 def _as_logits(output):
@@ -120,11 +121,15 @@ def _as_logits(output):
     raise ValueError("Mô hình không trả về logits")
 
 
+class _Paused(Exception):
+    pass
+
+
 def execute_run(run_id: str) -> None:
     run = get_run(run_id)
-    if run is None or run["status"] in {"done", "error"}:
+    if run is None or run["status"] not in {"queued", "pausing"}:
         return
-    set_status(run_id, "running")
+    run = transition(run_id, {"queued", "pausing"}, "running")
     append_log(run_id, f"Bắt đầu trên {run['device']} ({run['device_name']})")
     try:
         model = require_model(run["model_id"])
@@ -133,14 +138,26 @@ def execute_run(run_id: str) -> None:
             raise ValueError("Model và dataset khác loại nhiệm vụ")
         _require_trainable(model)
         imgsz = int(run["imgsz"])
-        if runner_of(model) == "mcu":
-            from net.mcu import train as train_mcu
+        while True:
+            try:
+                if runner_of(model) == "mcu":
+                    from net.mcu import train as train_mcu
 
-            weights, classes, imgsz = train_mcu(run, model, dataset)
-        elif dataset["task"] == "classify":
-            weights, classes = train_classify(run, model, dataset)
-        else:
-            weights, classes = train_detect(run, model, dataset)
+                    weights, classes, imgsz = train_mcu(run, model, dataset)
+                elif dataset["task"] == "classify":
+                    weights, classes = train_classify(run, model, dataset)
+                else:
+                    weights, classes = train_detect(run, model, dataset)
+                break
+            except torch.cuda.OutOfMemoryError:
+                retry = reduce_auto_batch(run_id) if run["device"] == "cuda" else None
+                if retry is None:
+                    raise RuntimeError("Không đủ bộ nhớ. Hãy giảm batch hoặc kích thước ảnh.") from None
+                run = retry
+            # Release the failed attempt's traceback and tensors before retrying.
+            gc.collect()
+            torch.cuda.empty_cache()
+            append_log(run_id, f"Thiếu VRAM, thử lại với batch {run['batch']}")
         arch = str(model.get("arch") or "")
         if not arch:
             arch = "yolov8n" if dataset["task"] == "detect" else "mobilenet_v3_small"
@@ -162,6 +179,13 @@ def execute_run(run_id: str) -> None:
         )
         append_log(run_id, f"Đã lưu mô hình {trained_id}")
         set_status(run_id, "done")
+        try:
+            checkpoint_path(run_id).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Cannot remove checkpoint %s", run_id)
+    except _Paused:
+        append_log(run_id, "Đã lưu checkpoint")
+        set_status(run_id, "paused")
     except Exception as exc:
         append_log(run_id, traceback.format_exc())
         set_status(run_id, "error", error=str(exc) or exc.__class__.__name__)
@@ -190,7 +214,6 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
         append_log(run["id"], f"Batch thực tế {effective_batch} vì dataset nhỏ hơn preset {run['batch']}")
     net, previous, _imgsz = load_classifier(Path(model_row["path"]), "cpu")
     net = adapt_classifier(net, classes, previous)
-    net.to(torch_device(device))
     transform = transforms.Compose(
         [
             transforms.Resize((run["imgsz"], run["imgsz"])),
@@ -198,56 +221,87 @@ def train_classify(run: dict, model_row: dict, dataset: dict) -> tuple[Path, lis
             transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ]
     )
-    loader = DataLoader(
-        _ImageLabels(samples, transform),
-        batch_size=effective_batch,
-        shuffle=True,
-        num_workers=dataloader_workers(device),
-        pin_memory=device == "cuda",
-    )
+    aux_heads = {}
+    if hasattr(net, "aux_logits"):
+        net.aux_logits = False
+        for key in ("AuxLogits", "aux1", "aux2"):
+            if hasattr(net, key):
+                # Training forwards can still call these incompatible auxiliary heads.
+                aux_heads[key] = getattr(net, key)
+                setattr(net, key, None)
+    fit_native(run, net, _ImageLabels(samples, transform), nn.CrossEntropyLoss(), classes)
+    for key, head in aux_heads.items():
+        setattr(net, key, head)
+    dest = data_dir() / "library" / f"trained-{run['id']}" / "model.pt"
+    save_classifier(dest, net.cpu(), str(model_row.get("arch") or "mobilenet_v3_small"), classes, run["imgsz"])
+    return dest, classes
+
+
+def fit_native(run: dict, net, dataset, loss_fn, classes: list[str]) -> None:
+    run_id = run["id"]
+    device = run["device"]
+    dev = torch_device(device)
+    net.to(dev)
+    loss_fn.to(dev)
     optimizer = torch.optim.Adam(net.parameters(), lr=run["lr"])
-    loss_fn = nn.CrossEntropyLoss()
     amp = use_amp(device)
     dtype = autocast_dtype(device)
     scaler = torch.amp.GradScaler("cuda") if amp and dtype == torch.float16 else None
-    if hasattr(net, "aux_logits"):
-        net.aux_logits = False
-    net.train()
     step = 0
-    for epoch in range(run["epochs"]):
+    batch = min(run["batch"], len(dataset))
+    steps = (len(dataset) + batch - 1) // batch
+    path = checkpoint_path(run_id)
+    if path.is_file():
+        state = torch.load(path, map_location="cpu", weights_only=True)
+        if state["classes"] != classes or state["samples"] != dataset.samples:
+            raise ValueError("Ảnh hoặc nhãn đã thay đổi sau khi tạm dừng")
+        net.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        if scaler is not None and state["scaler"] is not None:
+            scaler.load_state_dict(state["scaler"])
+        step = state["step"]
+        del state
+        append_log(run_id, f"Tiếp tục từ bước {step}")
+    net.train()
+    for epoch in range(step // steps, run["epochs"]):
+        # Repeat the same permutation on resume without reading completed batches.
+        seed = int.from_bytes(run_id.encode()[:4], "little") + epoch
+        order = torch.randperm(len(dataset), generator=torch.Generator().manual_seed(seed)).tolist()
+        loader = DataLoader(
+            dataset, batch_size=batch, sampler=order[(step % steps) * batch:],
+            num_workers=dataloader_workers(device), pin_memory=device == "cuda",
+        )
         for images, targets in loader:
-            images = images.to(torch_device(device))
-            targets = targets.to(torch_device(device))
+            images = images.to(dev)
+            targets = targets.to(dev)
             optimizer.zero_grad(set_to_none=True)
-            if dtype is not None and scaler is not None:
-                with torch.amp.autocast("cuda", dtype=dtype):
-                    logits = _as_logits(net(images))
-                    loss = loss_fn(logits, targets)
+            with torch.amp.autocast("cuda", dtype=dtype) if dtype else nullcontext():
+                logits = _as_logits(net(images))
+                loss = loss_fn(logits, targets)
+            if scaler is not None:
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
-            elif dtype is not None:
-                with torch.amp.autocast("cuda", dtype=dtype):
-                    logits = _as_logits(net(images))
-                    loss = loss_fn(logits, targets)
-                loss.backward()
-                optimizer.step()
             else:
-                logits = _as_logits(net(images))
-                loss = loss_fn(logits, targets)
                 loss.backward()
                 optimizer.step()
             step += 1
             value = float(loss.detach().cpu())
-            add_metric(run["id"], step, value)
-            append_log(run["id"], f"epoch {epoch + 1} step {step} loss {value:.4f}")
-    dest = data_dir() / "library" / f"trained-{run['id']}" / "model.pt"
-    save_classifier(dest, net.cpu(), str(model_row.get("arch") or "mobilenet_v3_small"), classes, run["imgsz"])
-    del net, optimizer, loader
-    gc.collect()
-    if device == "cuda":
-        torch.cuda.empty_cache()
-    return dest, classes
+            extras = {}
+            if targets.ndim == 1:
+                extras["accuracy"] = float((logits.argmax(1) == targets).float().mean())
+            add_metric(run_id, step, value, epoch=epoch + 1, **extras)
+            append_log(run_id, f"epoch {epoch + 1} step {step} loss {value:.4f}")
+            if pause_requested(run_id):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".tmp")
+                torch.save({
+                    "step": step, "classes": classes, "samples": dataset.samples,
+                    "model": net.state_dict(), "optimizer": optimizer.state_dict(),
+                    "scaler": scaler.state_dict() if scaler is not None else None,
+                }, tmp)
+                tmp.replace(path)
+                raise _Paused
 
 
 def train_detect(run: dict, model_row: dict, dataset: dict) -> tuple[Path, list[str]]:
@@ -269,7 +323,11 @@ def train_detect(run: dict, model_row: dict, dataset: dict) -> tuple[Path, list[
     append_log(run["id"], f"Huấn luyện {model_row['name']}, {count} ảnh, lớp: {', '.join(classes)}")
     base = work / "base.pt"
     shutil.copy2(model_row["path"], base)
-    model = YOLO(str(base))
+    if str(model_row.get("arch", "")).startswith("rtdetr"):
+        from ultralytics import RTDETR
+        model = RTDETR(str(base))
+    else:
+        model = YOLO(str(base))
     try:
         inner = getattr(model, "model", None)
         if inner is not None and hasattr(inner, "to"):
@@ -291,12 +349,18 @@ def train_detect(run: dict, model_row: dict, dataset: dict) -> tuple[Path, list[
             else:
                 value = float(sum(raw) if isinstance(raw, (list, tuple)) else raw)
             state["step"] += 1
-            add_metric(run["id"], state["step"], value)
+            add_metric(run["id"], state["step"], value, epoch=trainer.epoch + 1)
             append_log(run["id"], f"step {state['step']} loss {value:.4f}")
         except Exception as exc:
             append_log(run["id"], f"Không đọc được loss: {exc}")
 
+    def on_epoch(trainer) -> None:
+        score = (getattr(trainer, "metrics", None) or {}).get("metrics/mAP50-95(B)")
+        if score is not None:
+            record_map(run["id"], float(score))
+
     model.add_callback("on_train_batch_end", on_batch)
+    model.add_callback("on_fit_epoch_end", on_epoch)
     handler = _RunLogHandler(run["id"])
     ultra_logger = logging.getLogger("ultralytics")
     ultra_logger.addHandler(handler)

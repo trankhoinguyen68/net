@@ -29,13 +29,15 @@ function wrapProjects(
 }
 import { ApiError } from "./types";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
     let message = res.statusText;
     try {
       const body = await res.json();
-      if (body?.detail) message = String(body.detail);
+      if (Array.isArray(body?.detail)) {
+        message = body.detail.map((e: { msg: string }) => e.msg).join("; ");
+      } else if (body?.detail) message = String(body.detail);
       else if (body?.error) message = String(body.error);
     } catch {
       /* ignore */
@@ -47,7 +49,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<Health>("/api/health"),
+  health: () => request<Health>("/api/health", { signal: AbortSignal.timeout(10000) }),
 
   catalog: () => request<CatalogResponse>("/api/catalog"),
 
@@ -69,6 +71,14 @@ export const api = {
     }),
 
   datasets: () => request<DatasetsResponse>("/api/datasets"),
+
+  importDataset: ({ name, task }: CreateDatasetBody, file: File) => {
+    const form = new FormData();
+    form.append("name", name);
+    form.append("task", task);
+    form.append("file", file);
+    return request<Dataset>("/api/datasets", { method: "POST", body: form });
+  },
 
   createDataset: (body: CreateDatasetBody) =>
     request<Dataset>("/api/datasets", {
@@ -140,6 +150,10 @@ export const api = {
     const form = new FormData();
     form.append("file", file);
     form.append("model_id", modelId);
+    // Include candidates down to the interactive sliders' minimum confidence.
+    form.append("conf", "0.05");
+    form.append("iou", "0.9");
+    form.append("max_det", "300");
     return request<InferResponse>("/api/infer", { method: "POST", body: form });
   },
 
@@ -173,7 +187,9 @@ export function subscribeRunEvents(
 
   es.addEventListener("status", (e) => {
     try {
-      handlers.onStatus?.(JSON.parse(e.data));
+      const data = JSON.parse(e.data);
+      if (["paused", "done", "error"].includes(data.status)) es.close();
+      handlers.onStatus?.(data);
     } catch {
       /* ignore */
     }

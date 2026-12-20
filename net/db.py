@@ -96,6 +96,8 @@ def init_db() -> None:
             );
             """
         )
+        if "plan" not in {col["name"] for col in conn.execute("PRAGMA table_info(runs)")}:
+            conn.execute("ALTER TABLE runs ADD COLUMN plan TEXT NOT NULL DEFAULT '{}'")
         conn.commit()
 
 
@@ -304,8 +306,8 @@ def save_run(row: dict) -> None:
             """
             INSERT OR REPLACE INTO runs (
                 id, model_id, dataset_id, project_id, preset, status, device, device_name,
-                epochs, batch, imgsz, lr, metrics, log, error, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                epochs, batch, imgsz, lr, metrics, log, error, created_at, plan
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 row["id"],
@@ -324,6 +326,7 @@ def save_run(row: dict) -> None:
                 row.get("log") or "",
                 row.get("error"),
                 row["created_at"],
+                _dumps(row.get("plan", {})),
             ),
         )
         conn.commit()
@@ -346,6 +349,7 @@ def get_run(run_id: str) -> dict | None:
 def _run(row: sqlite3.Row) -> dict:
     item = dict(row)
     item["metrics"] = _loads(item["metrics"], [])
+    item["plan"] = _loads(item["plan"], {})
     item["project_id"] = item.get("project_id") or ""
     return item
 

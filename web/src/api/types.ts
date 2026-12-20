@@ -6,6 +6,8 @@ export interface Health {
   device_name: string;
   vram_gb: number | null;
   ram_gb: number;
+  backend?: "cpu" | "cuda" | "rocm" | "mps";
+  precision?: "fp32" | "fp16" | "bf16";
 }
 
 export type Task = "detect" | "classify";
@@ -19,6 +21,8 @@ export interface CatalogModel {
   license: string;
   summary: string;
   installed: boolean;
+  trainable?: boolean;
+  imgsz?: number;
   /** Họ mô hình từ API (YOLO, MobileNet, …). */
   family?: string;
   /** Cỡ/suffix từ API (n, m, x, small, …). */
@@ -38,6 +42,9 @@ export interface LibraryModel {
   source: ModelSource;
   size_mb: number;
   device_ready: boolean;
+  trainable?: boolean;
+  imgsz?: number;
+  arch?: string;
   family?: string;
   size?: string;
 }
@@ -104,7 +111,7 @@ export interface UploadImagesResponse {
   images: { id: string; name: string }[];
 }
 
-export type PackageFormat = "onnx" | "pt" | "net";
+export type PackageFormat = "onnx" | "pt" | "net" | "mcu";
 export type PackageStatus = "queued" | "running" | "done" | "error";
 
 export interface PackageJob {
@@ -129,11 +136,14 @@ export interface DatasetsResponse {
 }
 
 export type RunPreset = "fast" | "standard" | "custom";
-export type RunStatus = "queued" | "running" | "done" | "error";
+export type RunStatus = "queued" | "running" | "pausing" | "paused" | "done" | "error";
 
 export interface RunMetric {
   step: number;
   loss: number;
+  epoch?: number;
+  accuracy?: number;
+  map50_95?: number;
 }
 
 export interface Run {
@@ -150,6 +160,9 @@ export interface Run {
   imgsz: number;
   lr: number;
   metrics: RunMetric[];
+  total_steps?: number;
+  auto_batch?: boolean;
+  pausable?: boolean;
   log: string;
   error?: string;
   created_at: string;

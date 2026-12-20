@@ -595,25 +595,19 @@ def _weight_ready(row: dict | None) -> Path | None:
     return None
 
 
+def is_trainable(row: dict) -> bool:
+    runner = runner_of(row)
+    return runner == "mcu" or (runner, row["task"]) in {
+        ("torchvision", "classify"), ("ultralytics", "detect"),
+    }
+
+
 def catalog_payload() -> dict:
     installed = {row["id"]: row for row in db.list_models()}
     models = []
     for item in CATALOG:
         row = installed.get(item["id"])
-        ready = _weight_ready(row) is not None
-        public = {
-            "id": item["id"],
-            "name": item["name"],
-            "task": item["task"],
-            "params": item["params"],
-            "size_mb": row["size_mb"] if ready and row is not None else item["size_mb"],
-            "license": item["license"],
-            "summary": item["summary"],
-            "installed": ready,
-            "size": item.get("size"),
-            "family": item.get("family"),
-        }
-        models.append(public)
+        models.append(_public(item, row if _weight_ready(row) is not None else None))
     return {"models": models}
 
 
@@ -662,16 +656,18 @@ def download(model_id: str) -> dict:
         return _public(item, row)
 
 
-def _public(item: dict, row: dict) -> dict:
+def _public(item: dict, row: dict | None) -> dict:
     public = {
         "id": item["id"],
         "name": item["name"],
         "task": item["task"],
         "params": item["params"],
-        "size_mb": row["size_mb"],
+        "size_mb": row["size_mb"] if row else item["size_mb"],
         "license": item["license"],
         "summary": item["summary"],
-        "installed": True,
+        "installed": row is not None,
+        "trainable": is_trainable(item),
+        "imgsz": item["imgsz"],
         "size": item.get("size"),
         "family": item.get("family"),
     }
@@ -682,6 +678,7 @@ def library_payload() -> dict:
     models = []
     for row in db.list_models():
         ready = _weight_ready(row) is not None
+        spec = _BY_ID.get(row["id"]) or _BY_ID.get(row["arch"])
         models.append(
             {
                 "id": row["id"],
@@ -690,6 +687,11 @@ def library_payload() -> dict:
                 "source": row["source"],
                 "size_mb": row["size_mb"],
                 "device_ready": ready,
+                "trainable": is_trainable(row),
+                "arch": row["arch"],
+                "imgsz": row["imgsz"],
+                "family": spec.get("family") if spec else None,
+                "size": spec.get("size") if spec else None,
             }
         )
     return {"models": models}
