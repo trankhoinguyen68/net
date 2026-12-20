@@ -22,6 +22,7 @@ export type ModelFamily =
 export const FAMILY_ORDER: ModelFamily[] = [
   "YOLO",
   "RT-DETR",
+  "MCU",
   "Faster R-CNN",
   "RetinaNet",
   "FCOS",
@@ -35,7 +36,6 @@ export const FAMILY_ORDER: ModelFamily[] = [
   "RegNet",
   "ShuffleNet",
   "DenseNet",
-  "MCU",
   "Khác",
 ];
 
@@ -46,18 +46,7 @@ export const FAMILY_LABELS: { id: ModelFamily | "all"; label: string }[] = [
 
 export function modelFamily(id: string): ModelFamily {
   const x = id.toLowerCase();
-  if (x.includes("-cls") && (x.includes("yolov8") || x.includes("yolo11"))) {
-    return "YOLO";
-  }
-  if (
-    x.startsWith("yolov5") ||
-    x.startsWith("yolov8") ||
-    x.startsWith("yolov9") ||
-    x.startsWith("yolov10") ||
-    x.startsWith("yolo11")
-  ) {
-    return "YOLO";
-  }
+  if (x.startsWith("yolo")) return "YOLO";
   if (x.startsWith("rtdetr")) return "RT-DETR";
   if (x.startsWith("fasterrcnn")) return "Faster R-CNN";
   if (x.startsWith("retinanet")) return "RetinaNet";

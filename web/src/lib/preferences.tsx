@@ -21,7 +21,6 @@ export type NavId =
   | "projects";
 
 export type Density = "comfortable" | "compact";
-export type DevicePref = "auto" | "cuda" | "mps" | "cpu";
 
 export interface TryPrefs {
   confidence: number;
@@ -36,7 +35,6 @@ export interface Preferences {
   navVisible: Record<NavId, boolean>;
   density: Density;
   trainDefaultPreset: RunPreset;
-  devicePref: DevicePref;
   try: TryPrefs;
 }
 
@@ -57,7 +55,6 @@ const defaultPrefs: Preferences = {
   },
   density: "comfortable",
   trainDefaultPreset: "standard",
-  devicePref: "auto",
   try: {
     confidence: 0.25,
     iou: 0.45,

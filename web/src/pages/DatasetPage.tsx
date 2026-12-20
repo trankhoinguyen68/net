@@ -13,7 +13,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useAsync } from "../hooks/useAsync";
 import { api } from "../api/client";
 import type {
   DatasetDetail,
@@ -76,6 +77,7 @@ export function DatasetPage() {
   const [filterUnlabeled, setFilterUnlabeled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const saved = useAsync(() => api.datasets(), [], engineUp && phase === "setup");
 
   const refreshFromPreview = useCallback(() => {
     setDetail(getPreviewDataset());
@@ -83,7 +85,7 @@ export function DatasetPage() {
 
   useEffect(() => {
     const demo = search.get("demo");
-    if (demo === "classify" || demo === "detect") {
+    if (isPreview && (demo === "classify" || demo === "detect")) {
       void seedScreenshotDemo(demo).then((d) => {
         setDetail(d);
         setPhase("desk");
@@ -122,6 +124,35 @@ export function DatasetPage() {
   const total = detail?.images.length ?? 0;
 
   const chips = detail ? allClassNames(detail) : [];
+  const readOnly = saved.data?.datasets.some((d) => d.id === detail?.id && d.sample);
+
+  const openDataset = async (id: string) => {
+    const full = await api.dataset(id);
+    full.images = full.images.map((img) => ({
+      ...img, url: api.datasetImageUrl(id, img.id),
+    }));
+    setDetail(full);
+    setClassInput("");
+    setBoxName("");
+    setFilterUnlabeled(false);
+    setCurrentId(full.images.find((img) => !isLabeled(img, full.task))?.id ?? full.images[0]?.id ?? null);
+    setPhase("desk");
+  };
+
+  const loadDataset = async (source: File | string) => {
+    setUploading(true);
+    setError(null);
+    try {
+      const id = typeof source === "string"
+        ? source
+        : (await api.importDataset({ name: name.trim(), task }, source)).id;
+      await openDataset(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không mở được dataset");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const startUpload = async (files: FileList | File[]) => {
     const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
@@ -147,14 +178,7 @@ export function DatasetPage() {
       } else {
         const ds = await api.createDataset({ name: name.trim(), task });
         await api.uploadDatasetImages(ds.id, list);
-        const full = await api.dataset(ds.id);
-        full.images = full.images.map((img) => ({
-          ...img,
-          url: api.datasetImageUrl(ds.id, img.id),
-        }));
-        setDetail(full);
-        setPhase("desk");
-        setCurrentId(full.images[0]?.id ?? null);
+        await openDataset(ds.id);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không tạo được dataset");
@@ -163,7 +187,7 @@ export function DatasetPage() {
     }
   };
 
-  const persistImage = async (image: DatasetImage) => {
+  const saveImage = async (image: DatasetImage) => {
     if (!detail) return;
     if (isPreview) {
       updatePreviewImage(image);
@@ -180,12 +204,23 @@ export function DatasetPage() {
       setDetail({
         ...detail,
         images: detail.images.map((i) => (i.id === image.id ? merged : i)),
-        classes: new Set(
+        classes: Array.from(new Set(
           detail.images.flatMap((im) =>
             im.id === image.id ? image.labels : im.labels,
           ).map((l) => l.class_name),
-        ).size,
+        )),
       });
+    }
+  };
+
+  const persistImage = async (image: DatasetImage) => {
+    setError(null);
+    try {
+      await saveImage(image);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không lưu được nhãn");
+      return false;
     }
   };
 
@@ -195,7 +230,7 @@ export function DatasetPage() {
       ...current,
       labels: [{ class_name: className.trim() }],
     };
-    await persistImage(next);
+    if (!await persistImage(next)) return;
     const nextId = nextUnlabeled(detail, current.id);
     setCurrentId(nextId);
     setClassInput("");
@@ -221,13 +256,12 @@ export function DatasetPage() {
       setDetail(d);
       if (currentId === imageId) setCurrentId(d?.images[0]?.id ?? null);
     } else {
-      await api.deleteDatasetImage(detail.id, imageId);
-      const full = await api.dataset(detail.id);
-      full.images = full.images.map((img) => ({
-        ...img,
-        url: api.datasetImageUrl(detail.id, img.id),
-      }));
-      setDetail(full);
+      try {
+        await api.deleteDatasetImage(detail.id, imageId);
+        await openDataset(detail.id);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Không xóa được ảnh");
+      }
     }
   };
 
@@ -258,7 +292,33 @@ export function DatasetPage() {
             onFiles={(f) => void startUpload(f)}
             disabled={uploading || !name.trim()}
           />
+          {engineUp && (
+            <label className="block text-sm text-muted">
+              Hoặc nhập ZIP {task === "detect" ? "theo định dạng YOLO" : "theo thư mục lớp"}
+              <input type="file" accept=".zip" disabled={uploading || !name.trim()}
+                className="mt-2 block w-full file:mr-3 file:cursor-pointer file:rounded-lg file:bg-accent file:px-3 file:py-2 file:text-black"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void loadDataset(file);
+                  e.target.value = "";
+                }} />
+            </label>
+          )}
         </Card>
+        {saved.error && <ErrorBanner message={saved.error} />}
+        {saved.data?.datasets.length ? (
+          <section className="mt-7 space-y-2">
+            <h2 className="text-sm font-medium">Mở lại dataset</h2>
+            {saved.data.datasets.map((ds) => (
+              <button type="button" key={ds.id} disabled={uploading}
+                onClick={() => void loadDataset(ds.id)}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-border p-4 text-left text-sm hover:border-accent">
+                <span className="truncate">{ds.name}</span>
+                <span className="shrink-0 text-muted">{ds.task} · {ds.images} ảnh · {ds.classes} lớp</span>
+              </button>
+            ))}
+          </section>
+        ) : null}
       </div>
     );
   }
@@ -272,7 +332,13 @@ export function DatasetPage() {
       <PageHeader
         title={detail.name}
         subtitle={`${detail.task === "classify" ? "Classify" : "Detect"} · ${labeledCount}/${total} đã gắn nhãn`}
-        action={isPreview ? <PreviewBadge /> : null}
+        action={isPreview ? <PreviewBadge /> : (
+          <div className="flex flex-wrap gap-4 text-sm text-accent">
+            <button type="button" onClick={() => { setError(null); setPhase("setup"); }}>Danh sách</button>
+            <a href={`/api/datasets/${encodeURIComponent(detail.id)}/export`} download>Xuất ZIP</a>
+            <Link to={`/train?dataset=${encodeURIComponent(detail.id)}`}>Train →</Link>
+          </div>
+        )}
       />
       {error ? <ErrorBanner message={error} /> : null}
 
@@ -328,6 +394,12 @@ export function DatasetPage() {
         <Card className="flex min-h-0 flex-col overflow-hidden p-4">
           {!current ? (
             <EmptyState message="Chọn ảnh bên trái." />
+          ) : readOnly ? (
+            <div className="flex min-h-0 flex-col gap-3">
+              <p className="text-sm text-muted">Mẫu chỉ đọc. Xuất ZIP rồi nhập lại để chỉnh sửa bản sao.</p>
+              <img className="min-h-0 flex-1 object-contain" src={current.url} alt={current.name} />
+              <p>{current.labels.map((l) => l.class_name).join(", ")}</p>
+            </div>
           ) : detail.task === "classify" ? (
             <ClassifyDesk
               image={current}
@@ -339,6 +411,7 @@ export function DatasetPage() {
             />
           ) : (
             <DetectDesk
+              key={current.id}
               image={current}
               chips={chips}
               boxName={boxName}

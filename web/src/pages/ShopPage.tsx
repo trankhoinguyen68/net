@@ -7,7 +7,7 @@ import {
   Shield,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { CatalogModel, Task } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
@@ -61,7 +61,7 @@ export function ShopPage() {
   );
   const isPreview = !engineUp;
   const [query, setQuery] = useState("");
-  const [taskFilter, setTaskFilter] = useState<TaskFilter>("detect");
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>("all");
   const [familyFilter, setFamilyFilter] = useState<ModelFamily | "all">(
     "all",
   );
@@ -218,7 +218,13 @@ export function ShopPage() {
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFamilyFilter(f.id)}
+                onClick={() => {
+                  setFamilyFilter(f.id);
+                  if (f.id !== "all") {
+                    setTaskFilter("all");
+                    setSizeFilter("all");
+                  }
+                }}
                 className={`shrink-0 rounded-sm px-2 py-1 text-[11px] transition-colors ${
                   familyFilter === f.id
                     ? "bg-accent text-ink font-medium"
@@ -292,13 +298,16 @@ export function ShopPage() {
                         <Tag>{resolveFamily(selected)}</Tag>
                         <SizeBadge model={selected} />
                         <Tag>{selected.params}</Tag>
+                        {selected.trainable != null && (
+                          <Tag>{selected.trainable ? "Hỗ trợ train" : "Chỉ suy luận"}</Tag>
+                        )}
                         <Tag>{selected.license}</Tag>
                       </div>
                     </div>
                     <Button
                       variant="primary"
                       disabled={
-                        selected.installed || downloading === selected.id
+                        selected.installed || downloading !== null
                       }
                       onClick={() => download(selected)}
                     >
@@ -310,13 +319,24 @@ export function ShopPage() {
                         ? "Đã cài"
                         : downloading === selected.id
                           ? "Đang tải…"
-                          : "Tải về"}
+                          : resolveFamily(selected) === "MCU" ? "Khởi tạo" : "Tải về"}
                     </Button>
                   </div>
 
                   <p className="mt-6 text-sm leading-relaxed text-[#c4c4c4]">
                     {selected.summary}
                   </p>
+                  {resolveFamily(selected) === "MCU" && (
+                    <p className="mt-3 text-sm text-muted">
+                      Khởi tạo trên máy với trọng số ngẫu nhiên. Hãy train trước khi suy luận hoặc xuất lên mạch.
+                    </p>
+                  )}
+                  {selected.installed && !isPreview && (
+                    <div className="mt-5 flex gap-4 text-sm font-medium text-accent">
+                      {selected.trainable && <Link to={`/train?model=${selected.id}`}>Train mô hình →</Link>}
+                      {resolveFamily(selected) !== "MCU" && <Link to={`/?model=${selected.id}`}>Thử ngay →</Link>}
+                    </div>
+                  )}
 
                   <dl className="mt-6 grid gap-3 sm:grid-cols-2">
                     <Detail

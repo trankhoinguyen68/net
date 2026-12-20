@@ -1,71 +1,44 @@
 # Nét Studio
 
-**Nét Studio** là studio thị giác chạy trên máy của bạn. Bạn dùng nó để huấn luyện, thử và phục vụ mô hình YOLO cùng mô hình phân loại. Một tiến trình Python mở giao diện React và API trong mạng LAN. Wordmark ngắn vẫn là **Nét**, với **Studio** đứng cạnh.
+Nét Studio chạy giao diện React và engine thị giác trên cùng máy. Bạn có thể gắn nhãn, huấn luyện, so sánh dự đoán, chạy hàng loạt và đóng gói mô hình mà không gửi ảnh lên dịch vụ bên ngoài.
 
-Studio chạy trên Windows, macOS và Linux. Khi chọn thiết bị, Nét Studio lấy **CUDA** trước, rồi **Apple MPS**, rồi **CPU**. Máy không có GPU vẫn train và suy luận trên CPU.
+## Chạy lần đầu
 
-Ứng dụng đang được ghép. `main` hiện là trang này. Giao diện, engine và hai màn suy luận mới nằm ở các pull request đang mở bên dưới. Ảnh chụp giao diện thật; nhiều tấm còn huy hiệu **Xem trước** vì lúc chụp engine chưa chạy. Catalog trên những tấm đó là dữ liệu bố cục. File weight nằm trên máy sau khi engine tải. Kho mã không kèm sẵn mọi weight hiện trên Shop.
+Cài Python 3.12 64-bit và Node.js 24 LTS (kèm npm). Từ thư mục chứa `studio.py`, chạy:
 
-## Shop, Train, Thử, Dữ liệu, Đóng gói, API LAN
+```sh
+python studio.py
+```
 
-**Shop.** Xem và chọn mô hình phát hiện hoặc phân loại. Engine đang chạy thì danh sách lấy từ API. Engine tắt thì Shop giữ bố cục bằng bản xem trước (huy hiệu **Xem trước**). Dấu “Đã cài” trên bản đó chỉ để xem lưới, không có nghĩa weight đã có trong repo. Pull request engine train và phục vụ YOLO cùng MobileNet. Các họ khác trên Shop xem trước (Faster R-CNN, SSD, ViT, …) là catalog của giao diện.
+Lần đầu cần mạng để tạo `.venv`, cài thư viện và biên dịch giao diện. Trình duyệt mở [Studio trên máy này](http://127.0.0.1:8787/) khi engine sẵn sàng. Lần sau dùng lại lệnh trên, kể cả khi ngoại tuyến. Các mô hình học sẵn cần tải khi có mạng. Trọng số, dataset và lịch sử nằm trong `data/` (đổi qua `NET_DATA`).
 
-**Train.** Chọn mô hình nền, dataset trên máy, preset Nhanh hoặc Chuẩn, rồi huấn luyện. Có chế độ tham số nâng cao (epoch, batch, kích thước ảnh, learning rate).
+Xem [hướng dẫn cài đặt](docs/install.md) để chọn CPU, CUDA, ROCm hoặc MPS, đổi cổng và cập nhật. Sau khi đổi mã nguồn, chạy `python studio.py --refresh` để cài lại phụ thuộc và build giao diện.
 
-**Thử.** Thả một ảnh và chạy mô hình đang có trong thư viện. Kết quả là hộp phát hiện hoặc thanh lớp phân loại.
+## Thử một vòng với MCU
 
-**Dữ liệu.** Gắn nhãn bằng tay. Ảnh phân loại gán một lớp. Ảnh phát hiện vẽ hộp. Dataset mẫu đi cùng engine để thử preset; dữ liệu của bạn ở trên máy.
+1. Trong **Shop → MCU**, chọn **Classify Pico → Khởi tạo**. Mẫu khởi tạo trên máy có trọng số ngẫu nhiên, chưa học nhận diện.
+2. Chọn **Train mô hình**, chọn dataset mẫu phân loại (`sample-classify`) và preset **Nhanh**. Kiểm tra ảnh 96 × 96, batch và số bước trong phần xem trước rồi bấm **Bắt đầu train**.
+3. Khi hoàn tất, chọn **Thử với ảnh**, dùng ảnh mẫu và chạy suy luận. Mẫu nhỏ để kiểm tra quy trình, không đại diện cho độ chính xác trên ảnh thật.
+4. Trong **Thư viện**, chọn **Đóng gói** ở bản vừa train. Tải gói MCU chứa `net_model.h`, `example.c`, thông số bộ nhớ và nhãn nếu bật. Có thể chọn ONNX, PyTorch hoặc gói Nét.
 
-**Đóng gói.** Xuất mô hình đã train ra ONNX, file PyTorch (`.pt`), hoặc gói Nét (zip: weight, tên lớp, card). Kích thước ảnh và việc kèm tên lớp chọn trên màn này.
+Classify Pico, Classify Nano và Detect Pico dùng 96 × 96; Detect Nano dùng 160 × 160. Detect dự đoán **tâm** theo ô, không học chiều rộng và chiều cao hộp. Mã C dùng trọng số INT8 và tính toán FP32, không phải TFLite Micro hay mô hình thuần INT8. Đọc [hướng dẫn TinyML](docs/tinyml.md) để tính RAM, biên dịch và kiểm tra trên bo mạch.
 
-**API LAN.** Lệnh `python -m net` mở cổng **8787** (đổi bằng `NET_PORT`), mặc định nghe trên `0.0.0.0` (`NET_HOST`). Máy khác trong mạng gọi `/v1/models` và `/v1/infer` bằng token sinh trên máy chạy studio. Giao diện dùng `/api/...` trên cùng tiến trình: sức khỏe, catalog, thư viện, dataset, train, suy luận, đóng gói.
+## Dùng dữ liệu riêng
 
-Thư viện giữ mô hình tải từ Shop hoặc vừa train xong. Dự án gom dataset và việc liên quan. **So sánh** (hai mô hình, một ảnh) và **Hàng loạt** (một mô hình, nhiều ảnh) nằm ở pull request giao diện thứ ba.
+- **Dữ liệu**: tạo từ ảnh hoặc nhập ZIP (thư mục lớp hoặc YOLO), mở lại, chỉnh nhãn và xuất ZIP. Dataset mẫu chỉ đọc; xuất rồi nhập lại nếu cần chỉnh sửa.
+- **Shop và Thư viện**: chỉ mô hình có hỗ trợ huấn luyện mới xuất hiện trong Train. Thử, So sánh và Hàng loạt dùng trọng số đã cài hoặc đã train.
+- **Train**: xem loss theo bước, accuracy của batch phân loại hoặc mAP kiểm định khi runner cung cấp. MCU và phân loại torchvision hỗ trợ tạm dừng sau batch. Chờ trạng thái **Tạm dừng** trước khi đóng Studio, sau đó tiếp tục từ lịch sử. YOLO và RT-DETR chưa hỗ trợ tạm dừng. Dừng đột ngột không bảo đảm có checkpoint.
+- **API**: mặc định chỉ nghe tại `127.0.0.1:8787`. Trang API có nút sao chép token và ví dụ gọi `/v1/models`, `/v1/infer`. Chỉ đặt `NET_HOST=0.0.0.0` để chia sẻ API trong mạng tin cậy; không mở cổng trực tiếp ra Internet.
 
-## Ảnh
+## Phát triển và kiểm thử
 
-Năm ảnh dưới là giao diện thật. Cả năm đều hiện **Engine chưa chạy** và huy hiệu **Xem trước**: engine không trả catalog lúc chụp, nên Shop, Thư viện, Train, Dữ liệu và Đóng gói đang hiện dữ liệu xem trước.
+Chạy `python studio.py --build-only`, kích hoạt `.venv` rồi chạy:
 
-### Shop
+```sh
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v
+python -m net.benchmark --tiny --device cpu
+python -m net
+```
 
-![Shop lọc họ SSD, huy hiệu Xem trước vì engine chưa chạy](docs/shop.png)
-
-Họ SSD trong bản xem trước. Dòng trạng thái góc trên ghi engine chưa chạy.
-
-### Thư viện
-
-![Thư viện detect ở chế độ xem trước, engine chưa chạy](docs/library.png)
-
-Lưới mô hình detect (YOLO, RT-DETR, Faster R-CNN, SSD, …) lúc engine tắt. Đây là xem trước, không phải bộ weight đã commit.
-
-### Train
-
-![Màn Train với YOLOv8n, chế độ xem trước, engine chưa chạy](docs/train.png)
-
-Cấu hình train YOLOv8n trên dataset mẫu. Cột phải ghi chưa sẵn sàng vì engine chưa chạy.
-
-### Dữ liệu
-
-![Màn gắn nhãn tay, huy hiệu Xem trước vì engine chưa chạy](docs/dataset.png)
-
-Gắn nhãn bằng tay trên dataset demo. Huy hiệu vẫn là Xem trước.
-
-### Đóng gói
-
-![Đóng gói ONNX, PyTorch hoặc gói Nét; kết quả ghi rõ không có weight thật](docs/package.png)
-
-Ba định dạng: ONNX, PyTorch, gói Nét. Dòng kết quả ghi đây là xem trước và không có file weight thật.
-
-## Pull request đang mở
-
-- [Giao diện web (React + Vite)](https://github.com/trankhoinguyen68/net/pull/1) — Shop, Train, Thử, Dữ liệu, Đóng gói, API, Thư viện, Dự án. Wordmark **Nét Studio**.
-- [Engine: train, gắn nhãn và đóng gói](https://github.com/trankhoinguyen68/net/pull/2) — `python -m net`, catalog YOLO và MobileNet, API LAN, xuất ONNX / `.pt` / gói Nét. Preset mẫu đã chạy trên CPU; xuất ONNX của MobileNet và YOLOv8n đã thử trên máy đó.
-- [So sánh và Hàng loạt](https://github.com/trankhoinguyen68/net/pull/3) — hai màn suy luận trên cùng shell giao diện.
-
-Gói Python giữ tên `net`. Thư mục mã là `net/`. Phụ thuộc (PyTorch, torchvision, Ultralytics, FastAPI) nằm trong `requirements.txt` của pull request engine. Máy NVIDIA cài wheel CUDA của PyTorch; Apple Silicon dùng wheel mặc định để có MPS.
-
-Weight (`*.pt`, `*.pth`, `*.onnx`), thư mục `data/` và `web/node_modules/` ở máy đang chạy, không đưa vào kho.
-
-## English
-
-Nét Studio is a local vision studio for training, trying, and serving YOLO and classification models. One Python process (`python -m net`, package name `net`) serves the React app and a LAN API on port 8787. It runs on Windows, macOS, and Linux, and selects CUDA, then Apple MPS, then CPU. Shop, Train, Thử, hand labeling (Dữ liệu), packaging (Đóng gói), and the LAN API are in progress on the open pull requests above. The screenshots are real UI captures; they still say “Xem trước” because the engine was down, so those grids are preview data rather than weights shipped in this repository.
+Xem [cách đọc benchmark](docs/benchmark.md). Cần `cc`, `gcc`, `clang` hoặc `zig` để chạy bài kiểm thử biên dịch C. Để phát triển riêng giao diện, chạy `npm ci` rồi `npm run dev` trong `web/`. Chế độ xem trước khi thiếu engine chỉ dành cho máy chủ phát triển; bản build chính thức báo mất kết nối.

@@ -1,7 +1,11 @@
 import { ImageIcon, Sliders, Upload, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canInfer } from "../lib/modelDisplay";
 import { api } from "../api/client";
-import type { Detection, InferResponse, LibraryModel } from "../api/types";
+import { Link, useSearchParams } from "react-router-dom";
+import { DetectionOverlay } from "../components/DetectionOverlay";
+import { ClassProbBars } from "../components/ClassProbBars";
+import type { InferResponse, LibraryModel } from "../api/types";
 import { Frame } from "../components/Logo";
 import { PreviewBadge } from "../components/PreviewBadge";
 import { ICON } from "../components/icons";
@@ -9,7 +13,6 @@ import {
   Button,
   Card,
   CardHeader,
-  EmptyState,
   ErrorBanner,
   Input,
   LoadingBlock,
@@ -26,49 +29,6 @@ import { filterDetections, labelMatches } from "../lib/inferFilters";
 import { usePrefs } from "../lib/preferences";
 import { previewInferDetect, previewLibrary } from "../lib/previewData";
 
-function DetectionOverlay({
-  detections,
-  showLabels,
-}: {
-  detections: Detection[];
-  showLabels: boolean;
-}) {
-  return (
-    <svg className="pointer-events-none absolute inset-0 h-full w-full text-accent">
-      {detections.map((d, i) => {
-        const x = d.x * 100;
-        const y = d.y * 100;
-        const w = d.w * 100;
-        const h = d.h * 100;
-        return (
-          <g key={`${d.label}-${i}`}>
-            <rect
-              x={`${x}%`}
-              y={`${y}%`}
-              width={`${w}%`}
-              height={`${h}%`}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-            {showLabels ? (
-              <text
-                x={`${x}%`}
-                y={`${Math.max(y - 0.5, 2)}%`}
-                fill="currentColor"
-                fontSize="11"
-                fontFamily="system-ui"
-              >
-                {d.label} {(d.conf * 100).toFixed(0)}%
-              </text>
-            ) : null}
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
 export function TryPage() {
   const { engineUp } = useEngineMode();
   const { prefs, setTry } = usePrefs();
@@ -78,9 +38,10 @@ export function TryPage() {
   const isPreview = !engineUp;
   const models: LibraryModel[] = isPreview
     ? previewLibrary
-    : (libQ.data?.models ?? []).filter((m) => m.device_ready);
+    : (libQ.data?.models ?? []).filter(canInfer);
 
-  const [modelId, setModelId] = useState("");
+  const [search] = useSearchParams();
+  const [modelId, setModelId] = useState(search.get("model") ?? "");
   const [preview, setPreview] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [inferring, setInferring] = useState(false);
@@ -89,7 +50,8 @@ export function TryPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const tryP = prefs.try;
-  const pickModel = modelId || models[0]?.id || "";
+  const model = models.find((m) => m.id === modelId) ?? models[0];
+  const pickModel = model?.id ?? "";
 
   const filteredDetections = useMemo(() => {
     if (!result || result.task !== "detect") return [];
@@ -101,17 +63,23 @@ export function TryPage() {
     });
   }, [result, tryP]);
 
-  const loadDemo = useCallback(() => {
-    void fetch("/samples/demo.svg")
-      .then((r) => r.blob())
-      .then((blob) => {
-        const f = new File([blob], "demo.svg", { type: "image/svg+xml" });
-        setFile(f);
-        setResult(null);
-        setInferError(null);
-        setPreview("/samples/demo.svg");
-      });
-  }, []);
+  const task = model?.task;
+  const loadDemo = useCallback(async () => {
+    if (!task) return;
+    try {
+      const url = isPreview ? "/samples/demo.svg" : (await api.dataset(`sample-${task}`)).images[0]?.url;
+      if (!url) throw new Error("Không có ảnh mẫu.");
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Không tải được ảnh mẫu.");
+      const blob = await response.blob();
+      setFile(new File([blob], isPreview ? "demo.svg" : "demo.png", { type: blob.type }));
+      setResult(null);
+      setInferError(null);
+      setPreview(url);
+    } catch (e) {
+      setInferError((e as Error).message);
+    }
+  }, [task, isPreview]);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -178,7 +146,14 @@ export function TryPage() {
       {loading ? (
         <LoadingBlock />
       ) : models.length === 0 ? (
-        <EmptyState message="Chưa có mô hình sẵn sàng. Vào Shop để tải mô hình." />
+        <Card className="space-y-4 p-6">
+          <h2 className="text-lg font-semibold">Bắt đầu với một mô hình</h2>
+          <p className="text-sm text-muted">Tải mô hình đã học sẵn hoặc train một mạng MCU với dữ liệu mẫu ngay trên máy.</p>
+          <div className="flex gap-4 text-sm">
+            <Link className="rounded-md bg-accent px-4 py-2 font-semibold text-ink" to="/shop">Mở Shop</Link>
+            <Link className="py-2 text-accent" to="/shop?family=MCU&model=mcu-cls-pico">Thử MCU không cần tải weight →</Link>
+          </div>
+        </Card>
       ) : (
         <div className={`grid gap-6 lg:grid-cols-[1fr_300px] ${density.stack}`}>
           <div className={density.stack}>
@@ -189,7 +164,7 @@ export function TryPage() {
               </label>
               <Select
                 value={pickModel}
-                onChange={setModelId}
+                onChange={(id) => { setModelId(id); setResult(null); setInferError(null); }}
                 options={models.map((m) => ({
                   value: m.id,
                   label: `${m.name} (${m.task})`,
@@ -231,7 +206,7 @@ export function TryPage() {
                         src={preview}
                         alt="Xem trước"
                         className="max-h-[520px] max-w-full object-contain"
-                        style={{ maxWidth: tryP.imageSize }}
+                        style={{ maxWidth: `min(100%, ${tryP.imageSize}px)` }}
                       />
                       {result?.task === "detect" ? (
                         <DetectionOverlay
@@ -287,26 +262,11 @@ export function TryPage() {
                   <Pill>{tryP.imageSize}px</Pill>
                 </div>
                 {result.task === "classify" ? (
-                  <ul className="space-y-2">
-                    {result.classes
-                      .filter(
-                        (c) =>
-                          c.conf >= tryP.confidence &&
-                          labelMatches(c.label, tryP.classFilter),
-                      )
-                      .slice(0, tryP.maxBoxes)
-                      .map((c) => (
-                        <li
-                          key={c.label}
-                          className="flex items-center justify-between text-sm"
-                        >
-                          <span>{c.label}</span>
-                          <span className="text-accent">
-                            {(c.conf * 100).toFixed(1)}%
-                          </span>
-                        </li>
-                      ))}
-                  </ul>
+                  <ClassProbBars
+                    classes={result.classes.filter((c) => labelMatches(c.label, tryP.classFilter))}
+                    confidence={tryP.confidence}
+                    maxItems={tryP.maxBoxes}
+                  />
                 ) : (
                   <ul className="space-y-2 text-sm">
                     {filteredDetections.length === 0 ? (

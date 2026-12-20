@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 /*
   Nét: a viewfinder, not a chat shell.
@@ -15,7 +18,7 @@
   --color-accent: #e4f25a;
   --color-accent-dim: #c6d63a;
   --color-ink: #1a2208;
-  --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Geist Variable", "Segoe UI", system-ui, sans-serif;
   --font-spec: "IBM Plex Mono", ui-monospace, monospace;
 }
 

@@ -1,5 +1,6 @@
 import { GitCompare, Sliders, Upload, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canInfer } from "../lib/modelDisplay";
 import { api } from "../api/client";
 import type { InferResponse, LibraryModel } from "../api/types";
 import { CompareResultPane } from "../components/CompareResultPane";
@@ -45,7 +46,7 @@ export function ComparePage() {
   const isPreview = !engineUp;
   const models: LibraryModel[] = isPreview
     ? previewLibrary.filter((m) => m.device_ready)
-    : (libQ.data?.models ?? []).filter((m) => m.device_ready);
+    : (libQ.data?.models ?? []).filter(canInfer);
 
   const [modelA, setModelA] = useState("");
   const [modelB, setModelB] = useState("");
@@ -84,19 +85,25 @@ export function ComparePage() {
     });
   }, [resultB, tryP]);
 
-  const loadDemo = useCallback(() => {
-    void fetch("/samples/demo.svg")
-      .then((r) => r.blob())
-      .then((blob) => {
-        const f = new File([blob], "demo.svg", { type: "image/svg+xml" });
-        setFile(f);
-        setResultA(null);
-        setResultB(null);
-        setPreviewResults(false);
-        setInferError(null);
-        setPreviewUrl("/samples/demo.svg");
-      });
-  }, []);
+  const task = models.find((m) => m.id === pickA)?.task;
+  const loadDemo = useCallback(async () => {
+    if (!task) return;
+    try {
+      const url = isPreview ? "/samples/demo.svg" : (await api.dataset(`sample-${task}`)).images[0]?.url;
+      if (!url) throw new Error("Không có ảnh mẫu.");
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Không tải được ảnh mẫu.");
+      const blob = await response.blob();
+      setFile(new File([blob], isPreview ? "demo.svg" : "demo.png", { type: blob.type }));
+      setResultA(null);
+      setResultB(null);
+      setPreviewResults(false);
+      setInferError(null);
+      setPreviewUrl(url);
+    } catch (e) {
+      setInferError((e as Error).message);
+    }
+  }, [task, isPreview]);
 
   useEffect(() => {
     if (isPreview && !previewUrl) {

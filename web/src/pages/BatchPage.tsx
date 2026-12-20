@@ -1,5 +1,6 @@
 import { Images, Upload, Zap } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { canInfer } from "../lib/modelDisplay";
 import { api } from "../api/client";
 import type { InferResponse, LibraryModel } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
@@ -73,7 +74,7 @@ export function BatchPage() {
   const isPreview = !engineUp;
   const models: LibraryModel[] = isPreview
     ? previewLibrary.filter((m) => m.device_ready)
-    : (libQ.data?.models ?? []).filter((m) => m.device_ready);
+    : (libQ.data?.models ?? []).filter(canInfer);
 
   const [modelId, setModelId] = useState("");
   const [rows, setRows] = useState<BatchRow[]>([]);

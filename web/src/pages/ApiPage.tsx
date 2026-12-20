@@ -57,8 +57,9 @@ export function ApiPage() {
 
   const base =
     typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787";
-  const token = settings?.token ?? "<token>";
+  const token = "$NET_TOKEN";
   const lan = settings?.lan_urls ?? [];
+  const localOnly = lan.every((u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):/.test(u));
 
   const curlModels = `curl -s "${base}/v1/models" \\
   -H "Authorization: Bearer ${token}"`;
@@ -75,7 +76,7 @@ export function ApiPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="API"
-        subtitle="Gọi Nét từ script hoặc ứng dụng khác trong LAN."
+        subtitle="Gọi Nét từ script hoặc ứng dụng khác bằng token."
         action={isPreview ? <PreviewBadge /> : null}
       />
 
@@ -92,10 +93,11 @@ export function ApiPage() {
           <Card className="p-5">
             <h3 className="flex items-center gap-2 text-sm font-medium text-white">
               <Globe className={ICON.sm} strokeWidth={ICON.stroke} />
-              LAN URLs
+              Địa chỉ API
             </h3>
             <p className="mt-1 text-xs text-muted">
-              Mở từ máy khác trong cùng mạng
+              {localOnly ? "Chỉ máy này. Để chia sẻ API trong mạng tin cậy, đặt NET_HOST=0.0.0.0 trước khi chạy Studio."
+                : "Dùng địa chỉ IP của máy chạy Studio khi gọi từ máy khác trong LAN."}
             </p>
             <ul className="mt-3 space-y-2">
               {lan.map((u) => (
@@ -117,11 +119,11 @@ export function ApiPage() {
                   <KeyRound className={ICON.sm} strokeWidth={ICON.stroke} />
                   Token
                 </h3>
-                <p className="mt-2 truncate font-mono text-xs text-muted">
-                  {token}
+                <p className="mt-2 text-xs text-muted">
+                  Sao chép và đặt vào biến môi trường NET_TOKEN cho các ví dụ Bash bên dưới. Không chia sẻ token.
                 </p>
               </div>
-              <CopyButton text={token} />
+              {settings?.token && <CopyButton text={settings.token} />}
             </div>
             {settings?.port ? (
               <Pill className="mt-3">Cổng {settings.port}</Pill>

@@ -8,7 +8,7 @@ export function DetectionOverlay({
   showLabels: boolean;
 }) {
   return (
-    <svg className="pointer-events-none absolute inset-0 h-full w-full">
+    <svg className="pointer-events-none absolute inset-0 h-full w-full text-accent">
       {detections.map((d, i) => {
         const x = d.x * 100;
         const y = d.y * 100;
@@ -22,14 +22,14 @@ export function DetectionOverlay({
               width={`${w}%`}
               height={`${h}%`}
               fill="none"
-              stroke="#3DDC97"
+              stroke="currentColor"
               strokeWidth="2"
             />
             {showLabels ? (
               <text
                 x={`${x}%`}
                 y={`${Math.max(y - 0.5, 2)}%`}
-                fill="#3DDC97"
+                fill="currentColor"
                 fontSize="11"
                 fontFamily="system-ui"
               >

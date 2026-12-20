@@ -43,7 +43,7 @@ export function showSizeBadge(
   const id = model.id.toLowerCase();
   if (id.includes("-cls") && (id.includes("yolo"))) return true;
   if (model.task === "detect") {
-    const f = model.family ?? modelFamily(model.id);
+    const f = resolveFamily(model);
     return f === "YOLO" || f === "RT-DETR";
   }
   return false;
@@ -94,11 +94,15 @@ export function resolveSizeTier(
 export function resolveFamily(
   model: Pick<CatalogModel, "id" | "family"> | LibraryModel,
 ): ModelFamily {
-  if (model.family) {
-    const f = model.family as ModelFamily;
-    if ((FAMILY_ORDER as string[]).includes(f)) return f;
-  }
-  return modelFamily(model.id);
+  const family = model.family?.toLowerCase();
+  if (family?.startsWith("yolo")) return "YOLO";
+  if (family === "rtdetr") return "RT-DETR";
+  const match = FAMILY_ORDER.find((name) => name.toLowerCase() === family);
+  return match ?? modelFamily(("arch" in model && model.arch) || model.id);
+}
+
+export function canInfer(model: LibraryModel) {
+  return model.device_ready && !(model.source === "shop" && resolveFamily(model) === "MCU");
 }
 
 export function modelBadgeSize(

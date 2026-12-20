@@ -238,6 +238,12 @@ function Progress({ run }: { run: ProgressRun }) {
     <Card className="min-w-0 space-y-4 p-5 text-sm">
       <div className="flex flex-wrap items-center gap-2"><Pill>{statuses[run.status]}</Pill>{run.device_name}</div>
       <div className="break-words">{run.model_id} · {run.dataset_id}</div>
+      {run.status === "done" && (
+        <div className="flex gap-5 font-medium text-accent">
+          <Link to={`/?model=trained-${encodeURIComponent(run.id)}`}>Thử với ảnh →</Link>
+          <Link to={`/package?model=trained-${encodeURIComponent(run.id)}`}>Đóng gói →</Link>
+        </div>
+      )}
       {run.error && <ErrorBanner message={run.error} />}
       <p>Epoch {last?.epoch ?? "—"}/{run.epochs} · Bước {last?.step ?? 0}/{run.total_steps ?? "—"} · Batch {run.batch} · {run.imgsz}px</p>
       {run.total_steps && <progress aria-label="Tiến độ" className="h-2 w-full accent-accent" max={run.total_steps} value={last?.step ?? 0} />}

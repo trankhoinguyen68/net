@@ -1,11 +1,12 @@
 import { BookMarked, Cpu } from "lucide-react";
 import { useMemo } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { LibraryModel } from "../api/types";
 import { PreviewBadge } from "../components/PreviewBadge";
 import { SizeBadge } from "../components/SizeBadge";
 import { ICON } from "../components/icons";
-import { resolveFamily } from "../lib/modelDisplay";
+import { canInfer, resolveFamily } from "../lib/modelDisplay";
 import {
   Button,
   Card,
@@ -140,9 +141,16 @@ function ModelSection({
             <div className="mt-2 flex flex-wrap gap-1">
               <Tag active>{m.task === "detect" ? "Detect" : "Classify"}</Tag>
               <SizeBadge model={m} />
-              <Tag>{m.family ?? resolveFamily(m)}</Tag>
+              <Tag>{resolveFamily(m)}</Tag>
             </div>
             <Pill className="mt-2 self-start text-[10px]">{m.size_mb} MB</Pill>
+            {m.device_ready && (
+              <div className="mt-3 flex flex-wrap gap-3 border-t border-border pt-3 text-xs text-accent">
+                {m.trainable && <Link to={`/train?model=${m.id}`}>Train</Link>}
+                {canInfer(m) && <Link to={`/?model=${m.id}`}>Thử</Link>}
+                {canInfer(m) && <Link to={`/package?model=${m.id}`}>Đóng gói</Link>}
+              </div>
+            )}
           </Card>
         ))}
       </div>

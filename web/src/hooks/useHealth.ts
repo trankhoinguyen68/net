@@ -1,12 +1,18 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Health } from "../api/types";
 
 const POLL_MS = 15_000;
 
+export const HealthContext = createContext<Health | null>(null);
+
 export function useHealth() {
-  const [health, setHealth] = useState<Health | null>(null);
-  const [down, setDown] = useState(true);
+  const health = useContext(HealthContext);
+  return { health, engineDown: !health?.ok };
+}
+
+export function useHealthPoll() {
+  const [health, setHealth] = useState<Health | null>();
 
   useEffect(() => {
     let cancelled = false;
@@ -14,15 +20,9 @@ export function useHealth() {
     const poll = async () => {
       try {
         const h = await api.health();
-        if (!cancelled) {
-          setHealth(h);
-          setDown(!h.ok);
-        }
+        if (!cancelled) setHealth(h.ok ? h : null);
       } catch {
-        if (!cancelled) {
-          setHealth(null);
-          setDown(true);
-        }
+        if (!cancelled) setHealth(null);
       }
     };
 
@@ -34,5 +34,5 @@ export function useHealth() {
     };
   }, []);
 
-  return { health, engineDown: down };
+  return health;
 }

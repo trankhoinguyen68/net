@@ -2,7 +2,6 @@ import { SlidersHorizontal, X } from "lucide-react";
 import type { RunPreset } from "../api/types";
 import {
   type Density,
-  type DevicePref,
   type NavId,
   usePrefs,
 } from "../lib/preferences";
@@ -123,25 +122,6 @@ export function CustomizePanel({ open, onClose }: Props) {
               { value: "custom", label: "Tùy chỉnh" },
             ]}
           />
-        </section>
-
-        <section>
-          <h3 className="mb-3 text-xs font-medium uppercase tracking-wide text-muted">
-            Thiết bị ưu tiên (UI)
-          </h3>
-          <Select
-            value={prefs.devicePref}
-            onChange={(v) => patch({ devicePref: v as DevicePref })}
-            options={[
-              { value: "auto", label: "Tự động" },
-              { value: "cuda", label: "CUDA" },
-              { value: "mps", label: "MPS" },
-              { value: "cpu", label: "CPU" },
-            ]}
-          />
-          <p className="mt-2 text-xs text-[#666]">
-            Gửi lên engine khi hỗ trợ — không đổi phần cứng thật.
-          </p>
         </section>
 
         <section>

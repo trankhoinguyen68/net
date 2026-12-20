@@ -43,7 +43,7 @@ export async function createPreviewDataset(name: string, task: Task) {
     id,
     name,
     task,
-    classes: 0,
+    classes: [],
     images: [],
   };
   setPreviewDataset(detail);
@@ -102,7 +102,7 @@ function recalcClasses(detail: DatasetDetail) {
       names.add(l.class_name);
     }
   }
-  detail.classes = names.size;
+  detail.classes = [...names];
 }
 
 export function isClassifyLabeled(img: DatasetImage) {
@@ -152,7 +152,7 @@ export async function seedScreenshotDemo(task: Task) {
     id: "preview-demo",
     name: task === "classify" ? "Demo phân loại" : "Demo detect",
     task,
-    classes: task === "classify" ? 3 : 1,
+    classes: task === "classify" ? ["xe", "người", "biển báo"] : ["xe máy"],
     images,
   };
   setPreviewDataset(detail);

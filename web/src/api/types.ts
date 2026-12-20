@@ -98,7 +98,7 @@ export interface DatasetDetail {
   id: string;
   name: string;
   task: Task;
-  classes: number;
+  classes: string[];
   images: DatasetImage[];
 }
 

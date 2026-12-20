@@ -1,19 +1,10 @@
 import { Cpu } from "lucide-react";
 import { useHealth } from "../hooks/useHealth";
-import { usePrefs } from "../lib/preferences";
 import { ICON } from "./icons";
 import { Pill } from "./ui";
 
-const devicePrefLabels: Record<string, string> = {
-  auto: "Tự động",
-  cuda: "CUDA",
-  mps: "MPS",
-  cpu: "CPU",
-};
-
 export function StatusBar() {
   const { health, engineDown } = useHealth();
-  const { prefs } = usePrefs();
 
   if (engineDown || !health) {
     return (
@@ -21,9 +12,6 @@ export function StatusBar() {
         <Pill className="text-[#a0a0a0]">
           <span className="h-1.5 w-1.5 rounded-full bg-[#666]" />
           Engine chưa chạy
-        </Pill>
-        <Pill className="max-w-[140px] truncate">
-          Ưu tiên: {devicePrefLabels[prefs.devicePref]}
         </Pill>
       </div>
     );
@@ -39,9 +27,8 @@ export function StatusBar() {
         <Pill>{health.vram_gb} GB VRAM</Pill>
       ) : null}
       <Pill>{health.ram_gb} GiB RAM</Pill>
-      <Pill className="uppercase">{health.device}</Pill>
-      <Pill className="hidden sm:inline-flex">
-        Ưu tiên: {devicePrefLabels[prefs.devicePref]}
+      <Pill className="uppercase">
+        {health.backend ?? health.device}{health.precision && ` · ${health.precision}`}
       </Pill>
     </div>
   );
