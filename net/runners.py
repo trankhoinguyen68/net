@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import gc
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
+from weakref import WeakValueDictionary
 
 import numpy as np
 import torch
@@ -36,36 +36,39 @@ class _Loaded:
 
 
 class ModelCache:
-    """LRU of two loaded models. A per-id lock stops a double load."""
+    """Bound idle models; callers keep their model alive until prediction ends."""
 
     def __init__(self, capacity: int = _CAPACITY) -> None:
         self.capacity = capacity
         self._items: OrderedDict[tuple, _Loaded] = OrderedDict()
         self._guard = threading.Lock()
-        self._load_locks: dict[tuple, threading.Lock] = {}
+        self._live: WeakValueDictionary[tuple, _Loaded] = WeakValueDictionary()
+        self._load_lock = threading.Lock()
 
     def get(self, row: dict, device: str) -> _Loaded:
-        key = (row["id"], device, str(Path(row["path"]).stat().st_mtime_ns))
+        path = Path(row["path"])
+        stat = path.stat()
+        key = (row["id"], torch_device(device), path, stat.st_mtime_ns, stat.st_size, stat.st_ino)
         with self._guard:
-            cached = self._items.get(key)
+            cached = self._live.get(key)
             if cached is not None:
-                self._items.move_to_end(key)
-                return cached
-            load_lock = self._load_locks.setdefault(key, threading.Lock())
-        with load_lock:
-            with self._guard:
-                cached = self._items.get(key)
-                if cached is not None:
+                if key in self._items:
                     self._items.move_to_end(key)
+                return cached
+        # Limit simultaneous weight allocations without blocking cache hits.
+        with self._load_lock:
+            with self._guard:
+                cached = self._live.get(key)
+                if cached is not None:
                     return cached
             loaded = _load_model(row, device)
             with self._guard:
+                self._live[key] = loaded
                 self._items[key] = loaded
-                self._items.move_to_end(key)
-                while len(self._items) > self.capacity:
-                    _old_key, old = self._items.popitem(last=False)
-                    self._load_locks.pop(_old_key, None)
-                    _release(old)
+                if len(self._items) > self.capacity:
+                    # Never move or clear a model being used (or queued on its lock).
+                    # Drop the strong reference outside the guard, on function exit.
+                    _evicted = self._items.popitem(last=False)
             return loaded
 
 
@@ -188,7 +191,6 @@ def _warmup_torch(model, device: str, *, detect: bool, transform=None) -> None:
 
 
 def _forward_torch(model, batch, device: str):
-    model.eval()
     dtype = autocast_dtype(device)
     with torch.inference_mode():
         if dtype is not None:
@@ -199,7 +201,7 @@ def _forward_torch(model, batch, device: str):
 
 def _ultra_detect(loaded: _Loaded, image: Image.Image, device: str, options: InferOptions) -> list[dict]:
     results = loaded.model.predict(
-        source=np.array(image),
+        source=image.convert("RGB"),
         device=yolo_device(device),
         verbose=False,
         imgsz=int(loaded.imgsz or 640),
@@ -215,7 +217,7 @@ def _ultra_detect(loaded: _Loaded, image: Image.Image, device: str, options: Inf
     if boxes is None or width <= 0 or height <= 0:
         return []
     detections = []
-    for box in boxes:
+    for box in boxes.cpu():
         x1, y1, x2, y2 = [float(value) for value in box.xyxy[0].tolist()]
         cls_id = int(box.cls[0]) if box.cls is not None else 0
         label = names.get(cls_id, str(cls_id)) if isinstance(names, dict) else str(cls_id)
@@ -234,7 +236,7 @@ def _ultra_detect(loaded: _Loaded, image: Image.Image, device: str, options: Inf
 
 def _ultra_classify(loaded: _Loaded, image: Image.Image, device: str, options: InferOptions) -> list[dict]:
     results = loaded.model.predict(
-        source=np.array(image),
+        source=image.convert("RGB"),
         device=yolo_device(device),
         verbose=False,
         imgsz=int(loaded.imgsz or 224),
@@ -268,7 +270,7 @@ def _torch_classify(loaded: _Loaded, image: Image.Image, device: str, options: I
     logits = _forward_torch(loaded.model, tensor, device)
     if isinstance(logits, (tuple, list)):
         logits = logits[0]
-    probs = torch.softmax(logits, dim=1)[0]
+    probs = torch.softmax(logits, dim=1, dtype=torch.float32)[0]
     k = min(5, int(probs.shape[0]))
     values, indices = torch.topk(probs, k)
     results = []
@@ -297,14 +299,16 @@ def _torch_detect(loaded: _Loaded, image: Image.Image, device: str, options: Inf
         return []
     if scores.numel() == 0:
         return []
-    keep = torchvision_nms(boxes, scores, options.iou)
+    # All supported torchvision heads already apply class-aware NMS and
+    # score ordering using _apply_det_limits. Transfer in bulk, not per box.
     detections = []
-    for index in keep.tolist():
-        score = float(scores[index])
+    limit = options.max_det
+    for coords, cls_id, score in zip(
+        boxes[:limit].tolist(), labels[:limit].tolist(), scores[:limit].tolist()
+    ):
         if score < options.conf:
             continue
-        x1, y1, x2, y2 = [float(value) for value in boxes[index].tolist()]
-        cls_id = int(labels[index])
+        x1, y1, x2, y2 = coords
         label = loaded.classes[cls_id] if cls_id < len(loaded.classes) else str(cls_id)
         detections.append(
             {
@@ -316,8 +320,6 @@ def _torch_detect(loaded: _Loaded, image: Image.Image, device: str, options: Inf
                 "h": _clamp((y2 - y1) / height),
             }
         )
-        if len(detections) >= options.max_det:
-            break
     return detections
 
 
@@ -336,12 +338,6 @@ def _apply_det_limits(model, options: InferOptions) -> None:
             setattr(model, name, value)
 
 
-def torchvision_nms(boxes, scores, iou: float):
-    from torchvision.ops import nms
-
-    return nms(boxes, scores, iou)
-
-
 def _class_list(names) -> list[str]:
     if isinstance(names, dict):
         return [str(names[key]) for key in sorted(names)]
@@ -358,27 +354,3 @@ def _as_list(value) -> list:
 
 def _clamp(value: float) -> float:
     return round(max(0.0, min(1.0, value)), 6)
-
-
-def _release(loaded: _Loaded) -> None:
-    model = loaded.model
-    try:
-        inner = getattr(model, "model", None)
-        if hasattr(inner, "cpu"):
-            inner.cpu()
-        elif hasattr(model, "cpu"):
-            model.cpu()
-    except Exception:
-        pass
-    loaded.model = None
-    del model
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-    mps_mod = getattr(torch, "mps", None)
-    empty = getattr(mps_mod, "empty_cache", None) if mps_mod is not None else None
-    if callable(empty):
-        try:
-            empty()
-        except Exception:
-            pass

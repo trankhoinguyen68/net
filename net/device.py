@@ -4,7 +4,9 @@ import os
 import platform
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
+from functools import lru_cache
 
 import torch
 
@@ -59,24 +61,24 @@ def runtime_plan() -> RuntimePlan:
 
 
 def torch_device(kind: str | None = None) -> str:
+    if kind in {"cpu", "mps"}:
+        return kind
     plan = runtime_plan()
     if kind is None or kind == plan.device:
         return plan.torch_device
     if kind == "cuda":
         return "cuda:0"
-    if kind == "mps":
-        return "mps"
     return "cpu"
 
 
 def yolo_device(kind: str | None = None) -> str:
+    if kind in {"cpu", "mps"}:
+        return kind
     plan = runtime_plan()
     if kind is None or kind == plan.device:
         return plan.yolo_device
     if kind == "cuda":
         return "0"
-    if kind == "mps":
-        return "mps"
     return "cpu"
 
 
@@ -99,12 +101,14 @@ def use_amp(kind: str | None = None) -> bool:
 
 def use_half(kind: str | None = None) -> bool:
     """Ultralytics `half` is fp16. Pascal and MPS stay off. Ampere still uses fp16 for YOLO."""
-    if kind is None or kind == pick_device():
+    if kind in {None, "cuda"}:
         return runtime_plan().half
     return False
 
 
 def autocast_dtype(kind: str | None = None):
+    if kind not in {None, "cuda"}:
+        return None
     plan = runtime_plan()
     if kind not in {None, plan.device} or not plan.amp:
         return None
@@ -150,7 +154,7 @@ def _cuda_plan() -> RuntimePlan:
         name = torch.cuda.get_device_name(index)
     except Exception:
         name = "ROCm" if backend == "rocm" else "CUDA"
-    precision, amp, half, tf32, note = _precision(backend, major)
+    precision, amp, half, tf32, note = _precision(backend, major, index if count > 1 else None)
     return RuntimePlan(
         device="cuda",
         backend=backend,
@@ -183,15 +187,18 @@ def _best_cuda(count: int):
     return best_index, best_props
 
 
-def _precision(backend: str, major: int) -> tuple[str, bool, bool, bool, str]:
+def _precision(backend: str, major: int, index: int | None = None) -> tuple[str, bool, bool, bool, str]:
     if backend == "rocm":
         return "fp16", True, True, False, "AMD ROCm, fp16. PyTorch bản ROCm dùng API CUDA."
     if major >= 8:
         bf16 = False
         try:
-            bf16 = bool(torch.cuda.is_bf16_supported())
+            # PyTorch probes the calling thread's current device, not necessarily
+            # the one selected by _best_cuda. Restore that device on exit.
+            with torch.cuda.device(index) if index is not None else nullcontext():
+                bf16 = bool(torch.cuda.is_bf16_supported())
         except Exception:
-            bf16 = True
+            bf16 = False
         if bf16:
             return (
                 "bf16",
@@ -249,6 +256,7 @@ def _cpu_plan() -> RuntimePlan:
     )
 
 
+@lru_cache(maxsize=1)
 def _cpu_name() -> str:
     if sys.platform == "linux":
         try:
@@ -272,6 +280,7 @@ def _cpu_name() -> str:
     return platform.processor() or "CPU"
 
 
+@lru_cache(maxsize=1)
 def _mps_name() -> str:
     if sys.platform == "darwin":
         try:
