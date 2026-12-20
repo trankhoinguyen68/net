@@ -775,6 +775,8 @@ class ApiTests(unittest.TestCase):
         self.assertIsNone(leaked)
         self.assertEqual(_ui_file(root, "app.js"), (root / "app.js").resolve())
         self.assertEqual(_ui_file(root, "shop"), (root / "index.html").resolve())
+        self.assertEqual(_ui_file(root, "api"), (root / "index.html").resolve())
+        self.assertEqual(_ui_file(root, "api/"), (root / "index.html").resolve())
         self.assertIsNone(_ui_file(root, "api/health"))
 
 

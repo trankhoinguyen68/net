@@ -12,7 +12,7 @@ import { useEngineMode } from "../hooks/useEngineMode";
 import { usePrefs } from "../lib/preferences";
 import { previewDatasets, previewLibrary, previewProjects, previewRuns } from "../lib/previewData";
 
-const tabs = { config: "Cấu hình", running: "Đang chạy", history: "Lịch sử" };
+const tabs = { config: "Cấu hình", running: "Tiến độ", history: "Lịch sử" };
 const presets = { fast: "Nhanh", standard: "Chuẩn", custom: "Tùy chỉnh" };
 const statuses: Record<string, string> = {
   queued: "Hàng đợi", running: "Đang chạy", pausing: "Đang lưu checkpoint",
@@ -191,6 +191,9 @@ export function TrainPage() {
                   </div>)}
                 </dl>
                 <p className="text-xs text-muted">{plan.runner} · {plan.pausable ? "Có thể tạm dừng sau mỗi batch" : "Không hỗ trợ tạm dừng"}</p>
+                {preset === "fast" && (
+                  <p className="text-xs text-muted">Nhanh chỉ chạy 1 epoch để thử quy trình. Mô hình có thể dự đoán sai ngay cả trên ảnh mẫu.</p>
+                )}
               </> : <p className="text-muted">{!engineUp ? "Cần kết nối engine để xem thông số thực tế." :
                 invalid ? "Hãy nhập giá trị số hợp lệ." : preview?.error ?? (dataset ? "Đang kiểm tra…" : "Chọn mô hình và dataset.")}</p>}
               <Button variant="primary" className="w-full" disabled={!plan || busy}
@@ -216,7 +219,12 @@ export function TrainPage() {
               <div className="mt-1 text-xs text-muted">{new Date(r.created_at).toLocaleString("vi-VN")} · {r.device_name}</div>
             </button>
             <Pill>{statuses[r.status]}</Pill>
-            {engineUp && r.status === "done" && <Link className="text-accent" to={`/package?model_id=trained-${encodeURIComponent(r.id)}`}>Đóng gói</Link>}
+            {engineUp && r.status === "done" && (
+              <div className="flex gap-4 text-accent">
+                <Link to={`/?model=trained-${encodeURIComponent(r.id)}`}>Thử với ảnh</Link>
+                <Link to={`/package?model=trained-${encodeURIComponent(r.id)}`}>Đóng gói</Link>
+              </div>
+            )}
           </div>)}
       </Card>}
     </div>

@@ -690,4 +690,3 @@ def _extract_zip(payload: bytes, dest: Path) -> None:
 
 def _yaml_quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
-

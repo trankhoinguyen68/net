@@ -448,6 +448,8 @@ def _ui_file(dist: Path, full_path: str) -> Path | None:
     if not index.is_file():
         return None
     relative = full_path.replace("\\", "/").lstrip("/")
+    if relative == "api/":
+        return index
     if relative == "v1" or relative.startswith(("api/", "v1/")):
         return None
     candidate = (root / relative).resolve()
