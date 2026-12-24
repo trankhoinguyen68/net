@@ -29,6 +29,7 @@ from net.datasets import (
     require_dataset,
     set_labels,
 )
+from net.export import router as export_router
 from net.inference import infer_image
 from net.packages import (
     create_package,
@@ -349,6 +350,7 @@ def create_app() -> FastAPI:
     def v1_package(_auth: Annotated[None, Depends(_bearer)], package_id: str):
         return _package_response(package_id)
 
+    app.include_router(export_router)
     _mount_ui(app)
     return app
 
